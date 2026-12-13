@@ -10,10 +10,10 @@ export function ForecastSlider() {
   const dep = departureHour(trip)
 
   return (
-    <div className="pointer-events-auto border border-rule bg-paper/95 px-4 py-3 backdrop-blur-[2px]">
+    <div className="pointer-events-auto border-t-[3px] border-accent bg-paper px-4 py-3 shadow-[0_6px_18px_#0004]">
       <div className="flex items-baseline gap-3">
-        <span className="text-[13px] text-muted">Corridor forecast</span>
-        <span className="num text-[15px] font-bold text-strong">+{forecastHour} h</span>
+        <span className="eyebrow">Corridor forecast</span>
+        <span className="num font-cond text-[18px] font-bold text-strong">+{forecastHour} h</span>
         <span className="num text-[13px] text-ink">{dateTime(at.toISOString())}</span>
         <label className="ml-auto flex items-center gap-1.5 text-[12.5px] text-muted">
           <input type="checkbox" checked={showHeatmap} onChange={toggleHeatmap} /> Heatmap
@@ -23,7 +23,7 @@ export function ForecastSlider() {
         <input type="range" min={0} max={hours} step={1} value={forecastHour}
           onChange={(e) => setForecastHour(Number(e.target.value))}
           className="w-full" aria-label="Forecast hour" />
-        <span className="pointer-events-none absolute -top-1.5 h-2.5 w-px bg-accent"
+        <span className="pointer-events-none absolute -top-1.5 h-2.5 w-0.5 bg-strong"
           style={{ left: `${(dep / hours) * 100}%` }} title="Departure" />
       </div>
       <div className="num flex items-center justify-between text-[11.5px] text-muted">
@@ -39,7 +39,7 @@ export function ForecastSlider() {
           </span>
         ))}
         <span className="flex items-center gap-1">
-          <span className="inline-block h-[9px] w-[9px] rounded-full border-2 border-paper bg-strong outline outline-1 outline-rule" />Truck at this hour
+          <span className="inline-block h-[9px] w-[9px] rounded-full bg-accent" />Truck at this hour
         </span>
       </div>
     </div>

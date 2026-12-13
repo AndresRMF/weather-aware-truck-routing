@@ -75,25 +75,7 @@ const riskColorExpr: ExpressionSpecification = [
   UNKNOWN_COLOR,
 ]
 
-/** Warm the base map towards paper so it belongs to the page instead of fighting it. */
-function paperTint(map: MLMap) {
-  for (const layer of map.getStyle().layers ?? []) {
-    const id = layer.id
-    try {
-      if (layer.type === 'background') map.setPaintProperty(id, 'background-color', '#efe2d2')
-      else if (layer.type === 'fill' && /water/.test(id)) map.setPaintProperty(id, 'fill-color', '#d3d6cc')
-      else if (layer.type === 'fill' && /park|wood|grass|landcover|landuse/.test(id)) map.setPaintProperty(id, 'fill-color', '#e6d8c4')
-      else if (layer.type === 'line' && /water|river/.test(id)) map.setPaintProperty(id, 'line-color', '#c8cdc2')
-      else if (layer.type === 'line' && /boundary|admin/.test(id)) map.setPaintProperty(id, 'line-color', '#b5a897')
-      else if (layer.type === 'symbol') map.setPaintProperty(id, 'text-color', '#6d655c')
-    } catch {
-      /* layer without that property: leave it */
-    }
-  }
-}
-
 function addLayers(map: MLMap) {
-  paperTint(map)
   map.addSource('heat', { type: 'geojson', data: EMPTY })
   map.addSource('routes', { type: 'geojson', data: EMPTY })
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
@@ -111,10 +93,10 @@ function addLayers(map: MLMap) {
       'heatmap-color': [
         'interpolate', ['linear'], ['heatmap-density'],
         0, 'rgba(0,0,0,0)',
-        0.15, 'rgba(179,138,46,0.45)',
-        0.4, 'rgba(196,105,42,0.65)',
-        0.7, 'rgba(165,40,31,0.78)',
-        1, 'rgba(107,63,122,0.85)',
+        0.15, 'rgba(224,177,0,0.40)',
+        0.4, 'rgba(240,127,30,0.60)',
+        0.7, 'rgba(214,58,47,0.75)',
+        1, 'rgba(155,79,192,0.85)',
       ],
     },
   })
@@ -123,7 +105,7 @@ function addLayers(map: MLMap) {
     type: 'line',
     source: 'routes',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#f4e8d9', 'line-width': 8, 'line-opacity': 0.9 },
+    paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.95 },
   })
   map.addLayer({
     id: 'routes',
@@ -143,7 +125,7 @@ function addLayers(map: MLMap) {
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4, 10, 8],
       'circle-color': riskColorExpr,
-      'circle-stroke-color': '#f4e8d9',
+      'circle-stroke-color': '#ffffff',
       'circle-stroke-width': 1.5,
     },
   })
@@ -153,8 +135,8 @@ function addLayers(map: MLMap) {
     source: 'truck',
     paint: {
       'circle-radius': 8,
-      'circle-color': '#a5401f',
-      'circle-stroke-color': '#f4e8d9',
+      'circle-color': '#f2a900',
+      'circle-stroke-color': '#1b1e22',
       'circle-stroke-width': 3,
     },
   })

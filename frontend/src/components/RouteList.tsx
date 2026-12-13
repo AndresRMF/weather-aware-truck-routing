@@ -17,7 +17,7 @@ export function RouteList() {
           Every route crosses No Travel conditions for this load. Try a later departure.
         </p>
       )}
-      <div className="border-t border-rule">
+      <div className="border-t border-line">
         {routes.map((r, i) => {
           const rec = r.index === plan.recommended_index
           const sel = r.index === selectedRoute
@@ -25,12 +25,13 @@ export function RouteList() {
           return (
             <button key={r.index} type="button" onClick={() => selectRoute(r.index)} aria-pressed={sel}
               className={`rise block w-full border-b border-line px-3 py-3 text-left transition ${sel ? 'bg-paper2' : 'hover:bg-paper2/60'}`}
-              style={{ animationDelay: `${i * 60}ms`, boxShadow: sel ? `inset 3px 0 0 ${ROUTE_COLORS[r.index]}` : undefined }}>
+              style={{ animationDelay: `${i * 60}ms`, boxShadow: sel ? 'inset 3px 0 0 var(--ac)' : undefined }}>
               <div className="flex items-baseline gap-2">
-                <span className="text-[17px] font-extrabold tracking-tight text-strong" style={{ color: ROUTE_COLORS[r.index] }}>
+                <span className="flex items-center gap-2 font-cond text-[18px] font-bold uppercase tracking-[0.03em] text-strong">
+                  <span className="inline-block h-[10px] w-[10px] rounded-full" style={{ background: ROUTE_COLORS[r.index] }} />
                   Route {routeLetter(r.index)}
                 </span>
-                {rec && <span className="tag border-accent text-accent">Recommended</span>}
+                {rec && <span className="tag bg-accent text-sheet">Recommended</span>}
                 <span className="ml-auto num text-[12px] text-muted">{miles(r.distance_miles)} · {duration(r.duration_s)}</span>
               </div>
               <div className="mt-2"><RiskBar miles={s.miles_by_level} /></div>

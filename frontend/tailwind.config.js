@@ -1,5 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-// Colours come from CSS variables (src/index.css) so the paper and night themes switch together.
+// Colours come from CSS variables (src/index.css): one palette, defined once.
 const v = (name) => `var(--${name})`
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -11,8 +11,8 @@ export default {
         accent: v('ac'), ok: v('ok'), bad: v('no'), info: v('in'),
       },
       fontFamily: {
-        sans: ['"Hanken Grotesk"', 'Inter', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'Menlo', 'monospace'],
+        sans: ['Barlow', 'system-ui', 'sans-serif'],
+        cond: ['"Barlow Condensed"', 'Barlow', 'system-ui', 'sans-serif'],
       },
       borderRadius: { DEFAULT: '0', sm: '0', md: '0', lg: '0', xl: '0', full: '9999px' },
       boxShadow: { DEFAULT: 'none', sm: 'none', md: 'none', lg: 'none' },

@@ -3,22 +3,22 @@
 @tailwind utilities;
 
 /*
- * "Paper and dots": warm paper, ink, one accent, hairlines instead of cards and shadows,
- * and data drawn with dots. Every colour is a variable so the night theme is just a swap.
+ * Dispatch console: an asphalt panel next to a clean, neutral map.
+ * Hairlines instead of cards, one signal-amber accent, and data drawn with dots.
+ * Barlow is a cousin of the US highway-sign typeface, which suits a trucking tool.
  */
 :root {
-  --f: #efe2d2; --f2: #e9dbca; --f3: #e0d0bd; --so: #f4e8d9;
-  --t: #4b4742; --a: #36332f; --q: #6d655c; --l: #36332f33; --l2: #36332f;
-  --ac: #a5401f; --ok: #4b6a35; --no: #a5281f; --in: #2f6072;
-  --pun: #36332f3d; --pap: 0.42;
-  --sal: cubic-bezier(0.2, 0.8, 0.2, 1);
-  color-scheme: light;
-}
-html[data-theme='night'] {
-  --f: #1f1d1b; --f2: #262321; --f3: #302c29; --so: #1f1d1b;
-  --t: #cfc3b4; --a: #efe2d2; --q: #a09486; --l: #efe2d22b; --l2: #efe2d2b8;
-  --ac: #eb9468; --ok: #a8c48c; --no: #ee8d7f; --in: #90bccb;
-  --pun: #efe2d230; --pap: 0.13;
+  --f: #1b1e22;   /* panel */
+  --f2: #23272c;  /* hover / selected row */
+  --f3: #2c3137;
+  --so: #121417;  /* text on accent */
+  --t: #d9d5cc;   /* body text */
+  --a: #f3efe6;   /* strong text */
+  --q: #949a9f;   /* muted */
+  --l: #ffffff1a; /* hairline */
+  --l2: #ffffff3d;/* rule */
+  --ac: #f2a900;  /* signal amber */
+  --ok: #4fb477; --no: #e5554a; --in: #6ea8d8;
   color-scheme: dark;
 }
 
@@ -27,38 +27,28 @@ html { background: var(--f); }
 body {
   margin: 0;
   color: var(--t);
-  font: 14px/1.5 'Hanken Grotesk', system-ui, sans-serif;
+  font: 14px/1.5 Barlow, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-/* paper fibre, behind everything */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: var(--pap);
-  mix-blend-mode: multiply;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='p' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.16 .22' numOctaves='4' seed='4' stitchTiles='stitch'/%3E%3CfeDiffuseLighting lighting-color='%23fff' surfaceScale='.75' diffuseConstant='1.15'%3E%3CfeDistantLight azimuth='50' elevation='58'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23p)'/%3E%3C/svg%3E");
-}
-html[data-theme='night'] body::before { mix-blend-mode: overlay; }
 
 @layer components {
   .field {
-    @apply w-full border border-line px-3 py-2 text-[15px] text-strong;
-    background: color-mix(in srgb, var(--so) 55%, transparent);
+    @apply w-full border border-line bg-paper2 px-3 py-2 text-[15px] text-strong;
     transition: border-color 0.16s;
   }
   .field:focus-visible { outline: 0; border-color: var(--ac); }
-  .field::placeholder { color: var(--q); opacity: 0.8; }
-  .label { @apply mb-1 block text-[13px] text-muted; }
+  .field::placeholder { color: var(--q); }
+  .label { @apply mb-1 block font-cond text-[13px] font-semibold uppercase tracking-[0.06em] text-muted; }
 
-  .btn { @apply border border-rule px-3 py-1.5 text-sm transition; }
+  .btn { @apply border border-rule px-3 py-1.5 text-sm text-ink transition; }
   .btn:hover:not(:disabled) { color: var(--ac); border-color: var(--ac); }
   .btn[aria-pressed='true'] { background: var(--a); color: var(--so); border-color: var(--a); }
-  .btn-primary { @apply w-full px-4 py-2.5 text-sm font-semibold; background: var(--a); color: var(--so); }
-  .btn-primary:hover:not(:disabled) { background: var(--ac); }
-  .btn-primary:disabled { opacity: 0.4; }
+  .btn-primary {
+    @apply w-full px-4 py-2.5 font-cond text-[16px] font-bold uppercase tracking-[0.06em];
+    background: var(--ac); color: var(--so);
+  }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn-primary:disabled { opacity: 0.35; }
 
   /* a hairline of dots, used as a section rule */
   .dot-rule { height: 4px; background: radial-gradient(circle, var(--l2) 1px, transparent 1.5px) 0 0 / 6px 4px; }
@@ -71,32 +61,30 @@ html[data-theme='night'] body::before { mix-blend-mode: overlay; }
   }
   @keyframes dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 
-  .eyebrow { @apply text-[13px] font-semibold text-muted; letter-spacing: 0.01em; }
-  .tag { @apply inline-block border px-1.5 text-[11.5px] leading-[1.6]; }
+  .eyebrow { @apply font-cond text-[13px] font-semibold uppercase tracking-[0.08em] text-muted; }
+  .tag { @apply inline-block px-1.5 font-cond text-[11.5px] font-bold uppercase leading-[1.7] tracking-[0.06em]; }
 }
 
 .num { font-variant-numeric: tabular-nums; }
 
-/* MapLibre popups and controls in paper */
+/* MapLibre popups and controls as small dark panels over the light map */
 .maplibregl-popup-content {
   background: var(--f) !important;
   color: var(--t);
-  border: 1px solid var(--l2);
+  border-top: 3px solid var(--ac);
   border-radius: 0 !important;
-  box-shadow: none !important;
+  box-shadow: 0 6px 18px #0004 !important;
   padding: 10px 12px !important;
-  font: 12.5px/1.5 'Hanken Grotesk', sans-serif;
+  font: 13px/1.5 Barlow, sans-serif;
 }
 .maplibregl-popup-content strong { color: var(--a); }
 .maplibregl-popup-tip { display: none; }
-.maplibregl-ctrl-group { border-radius: 0 !important; box-shadow: none !important; border: 1px solid var(--l2); background: var(--f) !important; }
-.maplibregl-ctrl-group button + button { border-top: 1px solid var(--l) !important; }
-.maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--f) 80%, transparent) !important; border-radius: 0 !important; }
+.maplibregl-ctrl-group { border-radius: 0 !important; }
 
-input[type='range'] { accent-color: var(--a); }
+input[type='range'] { accent-color: var(--ac); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.rise { animation: rise 0.45s var(--sal) backwards; }
+.rise { animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

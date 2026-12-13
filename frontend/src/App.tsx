@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { api } from './api/client'
 import { CheckpointTable } from './components/CheckpointTable'
 import { ForecastSlider } from './components/ForecastSlider'
@@ -8,18 +8,8 @@ import { pounds } from './lib/format'
 import { TripMap } from './map/TripMap'
 import { useTripStore } from './state/tripStore'
 
-function useTheme() {
-  const [night, setNight] = useState(() => localStorage.getItem('theme') === 'night')
-  useEffect(() => {
-    document.documentElement.dataset.theme = night ? 'night' : 'paper'
-    localStorage.setItem('theme', night ? 'night' : 'paper')
-  }, [night])
-  return [night, () => setNight((n) => !n)] as const
-}
-
 export default function App() {
   const { trip, setTrip } = useTripStore()
-  const [night, toggleNight] = useTheme()
 
   // Shareable links: ?trip=<uuid> reopens a saved plan.
   useEffect(() => {
@@ -29,15 +19,12 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <aside className="w-full shrink-0 space-y-5 overflow-y-auto border-r border-rule px-5 py-5 md:w-[420px]">
-        <header className="flex items-start">
-          <h1 className="leading-[1.02] tracking-[-0.035em] text-strong">
-            <span className="block text-[20px] font-light tracking-[-0.025em]">Weather-aware</span>
-            <span className="block text-[32px] font-extrabold">Truck routing</span>
+      <aside className="w-full shrink-0 space-y-5 overflow-y-auto bg-paper px-5 py-5 md:w-[420px]">
+        <header>
+          <p className="eyebrow text-accent">Dispatch · weather check</p>
+          <h1 className="font-cond text-[34px] font-bold uppercase leading-none tracking-[0.01em] text-strong">
+            Truck routing
           </h1>
-          <button type="button" onClick={toggleNight} className="btn ml-auto text-[12px]" aria-pressed={night}>
-            {night ? 'Paper' : 'Night'}
-          </button>
         </header>
         <p className="-mt-2 text-[13px] text-muted">
           Three truck routes, with the forecast at each checkpoint for the hour the truck gets there.
