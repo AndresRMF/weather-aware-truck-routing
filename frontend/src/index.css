@@ -8,14 +8,14 @@
  * Barlow is a cousin of the US highway-sign typeface, which suits a trucking tool.
  */
 :root {
-  --f: #1b1e22;   /* panel */
-  --f2: #23272c;  /* hover / selected row */
-  --f3: #2c3137;
-  --so: #121417;  /* text on accent */
+  --f: #2b3036;   /* panel */
+  --f2: #353b42;  /* hover / selected row */
+  --f3: #3f464e;
+  --so: #1c1f23;  /* text on accent */
   --t: #d9d5cc;   /* body text */
   --a: #f3efe6;   /* strong text */
-  --q: #949a9f;   /* muted */
-  --l: #ffffff1a; /* hairline */
+  --q: #a3a9ae;   /* muted */
+  --l: #ffffff21; /* hairline */
   --l2: #ffffff3d;/* rule */
   --ac: #f2a900;  /* signal amber */
   --ok: #4fb477; --no: #e5554a; --in: #6ea8d8;

@@ -136,7 +136,7 @@ function addLayers(map: MLMap) {
     paint: {
       'circle-radius': 8,
       'circle-color': '#f2a900',
-      'circle-stroke-color': '#1b1e22',
+      'circle-stroke-color': '#2b3036',
       'circle-stroke-width': 3,
     },
   })
