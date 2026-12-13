@@ -6,7 +6,7 @@ the truck will meet **at the hour it reaches each point**, its load, and the tra
 - **Live app:** <https://safe-truck-routing.vercel.app>
 - **API:** <https://truck-routing-api-14iy.onrender.com> (free Render instance: the first request after
   15 idle minutes takes ~50 s while it wakes up)
-- **Walkthrough (Loom):** [LOOM_URL]
+- **Walkthrough video (8:47):** https://youtu.be/bjViko9OPWg
 
 ![Chicago → Denver with a simulated storm over Nebraska and Kansas](docs/screenshot.png)
 
