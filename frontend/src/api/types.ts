@@ -42,7 +42,13 @@ export interface Heatmap {
 }
 
 export interface Plan {
-  request: { departure: string; load_lbs: number; interval_miles: number }
+  request: {
+    origin: [number, number]
+    destination: [number, number]
+    departure: string
+    load_lbs: number
+    interval_miles: number
+  }
   recommended_index: number
   recommendation_reason: string
   no_travel_warning: boolean

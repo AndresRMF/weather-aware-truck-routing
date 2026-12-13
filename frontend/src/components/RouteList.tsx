@@ -1,5 +1,5 @@
 import { dateTime, duration, miles } from '../lib/format'
-import { RISK_COLORS, RISK_LABELS, ROUTE_COLORS } from '../lib/risk'
+import { RISK_COLORS, RISK_LABELS, ROUTE_COLORS, routeLetter } from '../lib/risk'
 import { useTripStore } from '../state/tripStore'
 import { RiskBar } from './RiskBar'
 
@@ -10,48 +10,45 @@ export function RouteList() {
   const routes = [...plan.routes].sort((a, b) => a.rank - b.rank)
 
   return (
-    <section className="space-y-2" aria-label="Route options">
+    <section aria-label="Route options">
+      <h2 className="eyebrow mb-2">Routes, safest first</h2>
       {plan.no_travel_warning && (
-        <p role="alert" className="rounded-md bg-purple-50 p-2 text-xs text-purple-800">
-          Every route crosses No Travel conditions for this load. Consider a later departure.
+        <p role="alert" className="mb-2 border border-bad px-3 py-2 text-[13px] text-bad">
+          Every route crosses No Travel conditions for this load. Try a later departure.
         </p>
       )}
-      {routes.map((r) => {
-        const rec = r.index === plan.recommended_index
-        const sel = r.index === selectedRoute
-        const s = r.summary
-        return (
-          <button
-            key={r.index}
-            type="button"
-            onClick={() => selectRoute(r.index)}
-            className={`w-full rounded-lg border p-3 text-left transition ${sel ? 'border-slate-900 bg-white shadow' : 'border-slate-200 bg-white/70 hover:bg-white'}`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 text-sm font-semibold">
-                <span className="inline-block h-3 w-3 rounded-full" style={{ background: ROUTE_COLORS[r.index] }} />
-                Route {String.fromCharCode(65 + r.index)}
-                {rec && <span className="rounded bg-green-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Recommended</span>}
-              </span>
-              <span className="text-xs text-slate-500">#{r.rank}</span>
-            </div>
-            <div className="mt-1 text-xs text-slate-600">
-              {miles(r.distance_miles)} · {duration(r.duration_s)} · arrives {dateTime(r.arrival)}
-            </div>
-            <div className="mt-2"><RiskBar miles={s.miles_by_level} /></div>
-            <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-slate-600">
-              {RISK_LABELS.slice(1).map((l, i) =>
-                s.miles_by_level[l] ? (
-                  <span key={l}><span style={{ color: RISK_COLORS[i + 1] }}>●</span> {l} {miles(s.miles_by_level[l])}</span>
-                ) : null,
-              )}
-              <span>avg risk {s.average_risk.toFixed(2)}</span>
-              {s.unknown_miles > 0 && <span className="text-slate-400">{miles(s.unknown_miles)} beyond forecast</span>}
-            </div>
-            {rec && <p className="mt-1 text-[11px] text-green-700">{plan.recommendation_reason}</p>}
-          </button>
-        )
-      })}
+      <div className="border-t border-rule">
+        {routes.map((r, i) => {
+          const rec = r.index === plan.recommended_index
+          const sel = r.index === selectedRoute
+          const s = r.summary
+          return (
+            <button key={r.index} type="button" onClick={() => selectRoute(r.index)} aria-pressed={sel}
+              className={`rise block w-full border-b border-line px-3 py-3 text-left transition ${sel ? 'bg-paper2' : 'hover:bg-paper2/60'}`}
+              style={{ animationDelay: `${i * 60}ms`, boxShadow: sel ? `inset 3px 0 0 ${ROUTE_COLORS[r.index]}` : undefined }}>
+              <div className="flex items-baseline gap-2">
+                <span className="text-[17px] font-extrabold tracking-tight text-strong" style={{ color: ROUTE_COLORS[r.index] }}>
+                  Route {routeLetter(r.index)}
+                </span>
+                {rec && <span className="tag border-accent text-accent">Recommended</span>}
+                <span className="ml-auto num text-[12px] text-muted">{miles(r.distance_miles)} · {duration(r.duration_s)}</span>
+              </div>
+              <div className="mt-2"><RiskBar miles={s.miles_by_level} /></div>
+              <div className="num mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-muted">
+                <span>Arrives {dateTime(r.arrival)}</span>
+                {RISK_LABELS.slice(1).map((l, k) =>
+                  s.miles_by_level[l] ? (
+                    <span key={l} style={{ color: RISK_COLORS[k + 1] }}>{l} {miles(s.miles_by_level[l])}</span>
+                  ) : null,
+                )}
+                {s.max_risk === 'Low' && <span style={{ color: RISK_COLORS[0] }}>Low risk all the way</span>}
+                {s.unknown_miles > 0 && <span>{miles(s.unknown_miles)} beyond forecast</span>}
+              </div>
+              {rec && <p className="mt-1.5 text-[12.5px] text-strong">{plan.recommendation_reason}</p>}
+            </button>
+          )
+        })}
+      </div>
     </section>
   )
 }

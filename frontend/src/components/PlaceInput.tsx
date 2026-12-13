@@ -18,6 +18,7 @@ export function PlaceInput({
   const id = useId()
   const [text, setText] = useState(value?.label ?? '')
   const [open, setOpen] = useState(false)
+  useEffect(() => { if (value) setText(value.label) }, [value])
   const q = useDebounced(text.trim())
   const { data = [], isFetching, error } = useQuery({
     queryKey: ['geocode', q],
@@ -25,15 +26,18 @@ export function PlaceInput({
     enabled: open && q.length >= 3 && q !== value?.label,
     staleTime: 5 * 60_000,
   })
+  const show = open && q.length >= 3 && q !== value?.label
 
   return (
     <div className="relative">
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-600">{label}</label>
+      <label htmlFor={id} className="label">{label}</label>
       <input
         id={id}
-        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        className="field"
         placeholder="City, address or ZIP"
         autoComplete="off"
+        role="combobox"
+        aria-expanded={show}
         value={text}
         onChange={(e) => {
           setText(e.target.value)
@@ -42,16 +46,16 @@ export function PlaceInput({
         }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
       />
-      {open && q.length >= 3 && q !== value?.label && (
-        <ul className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-md border border-slate-200 bg-white text-sm shadow-lg">
-          {isFetching && <li className="px-3 py-2 text-slate-400">Searching…</li>}
-          {error && <li className="px-3 py-2 text-red-600">{(error as Error).message}</li>}
-          {!isFetching && !error && data.length === 0 && <li className="px-3 py-2 text-slate-400">No matches</li>}
+      {show && (
+        <ul className="absolute z-20 -mt-px max-h-64 w-full overflow-auto border border-rule bg-paper text-sm" role="listbox">
+          {isFetching && <li className="px-3 py-2 text-muted"><span className="dots-busy" /> Searching</li>}
+          {error && <li className="px-3 py-2 text-bad">{(error as Error).message}</li>}
+          {!isFetching && !error && data.length === 0 && <li className="px-3 py-2 text-muted">No matches</li>}
           {data.map((p) => (
-            <li key={`${p.lon},${p.lat}`}>
+            <li key={`${p.lon},${p.lat}`} role="option" aria-selected={false}>
               <button
                 type="button"
-                className="block w-full px-3 py-2 text-left hover:bg-slate-100"
+                className="block w-full border-t border-line px-3 py-2 text-left text-strong first:border-t-0 hover:text-accent"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onChange(p)
