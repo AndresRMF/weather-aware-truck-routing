@@ -70,6 +70,38 @@ def _parse(feature) -> Route:
     )
 
 
+def remove_backtracks(route: Route) -> Route:
+    """Cut out-and-back spurs: a via point that sits on a side road makes the engine drive to it
+    and return the same way. When the path comes back to a vertex it already visited, the loop in
+    between is dropped and its time and distance are taken off the totals."""
+    from apps.trips.services.sampling import cumulative_distances
+
+    key = lambda c: (round(c[0], 5), round(c[1], 5))  # noqa: E731  (~1 m)
+    coords, secs = [], []
+    seen: dict = {}
+    removed_s = 0.0
+    for c, s in zip(route.coords, route.vertex_seconds):
+        k = key(c)
+        if k in seen:  # back where we were: drop the loop
+            j = seen[k]
+            removed_s += (s - removed_s) - secs[j]
+            for dropped in coords[j + 1 :]:
+                seen.pop(key(dropped), None)
+            del coords[j + 1 :], secs[j + 1 :]
+            continue
+        seen[k] = len(coords)
+        coords.append(c)
+        secs.append(s - removed_s)
+    if len(coords) == len(route.coords):
+        return route
+    return Route(
+        coords=coords,
+        vertex_seconds=secs,
+        distance_m=cumulative_distances(coords)[-1],
+        duration_s=secs[-1],
+    )
+
+
 def _overlap(a: Route, b: Route, grid: float = 0.01) -> float:
     """Share of route a's ~1 km cells that route b also passes through."""
 
@@ -149,7 +181,7 @@ class OrsClient:
             except RoutingError as exc:  # via point off-road, in the sea, etc.
                 log.info("via %s rejected: %s", via, exc)
                 continue
-            for cand in candidates:
+            for cand in map(remove_backtracks, candidates):
                 if all(_overlap(cand, r) < MAX_OVERLAP for r in found):
                     found.append(cand)
         return sorted(found, key=lambda r: r.duration_s)[:ROUTE_OPTIONS]

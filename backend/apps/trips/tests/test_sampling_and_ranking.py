@@ -74,3 +74,15 @@ def test_unknown_forecast_is_reported_not_counted_as_low():
     s = summarize(0, 100, 1, [(50.0, R.HIGH), (50.0, None)])
     assert s.unknown_miles == 50
     assert s.average_risk == 2.0
+
+
+def test_out_and_back_spur_is_removed_with_its_time():
+    from apps.trips.services.routing import Route, remove_backtracks
+
+    # A→B→C, spur C→D→C (10 s out, 10 s back), then C→E.
+    coords = [(0, 0), (0, 1), (0, 2), (1, 2), (0, 2), (0, 3)]
+    secs = [0, 10, 20, 30, 40, 50]
+    r = remove_backtracks(Route(coords, secs, distance_m=0, duration_s=50))
+    assert r.coords == [(0, 0), (0, 1), (0, 2), (0, 3)]
+    assert r.vertex_seconds == [0, 10, 20, 30]
+    assert r.duration_s == 30
