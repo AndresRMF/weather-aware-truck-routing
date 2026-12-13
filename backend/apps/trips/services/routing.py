@@ -161,8 +161,9 @@ def geocode(text: str, size: int = 5, api_key: str | None = None) -> list[dict]:
     if not key:
         raise RoutingError("ORS_API_KEY is not configured")
     resp = httpx.get(
-        f"{settings.ORS_BASE_URL}/geocode/autocomplete",
-        params={"api_key": key, "text": text, "size": size, "boundary.country": "US,CA"},
+        settings.GEOCODE_URL,
+        params={"text": text, "size": size, "boundary.country": "US,CA"},
+        headers={"Authorization": key},
         timeout=settings.PROVIDER_TIMEOUT_S,
     )
     if resp.status_code != 200:

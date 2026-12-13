@@ -73,7 +73,9 @@ CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localho
 
 # Third-party providers
 ORS_API_KEY = env("ORS_API_KEY", default="")
-ORS_BASE_URL = env("ORS_BASE_URL", default="https://api.openrouteservice.org")
+# openrouteservice moved under HeiGIT in 2026 (api.openrouteservice.org now answers 410).
+ORS_BASE_URL = env("ORS_BASE_URL", default="https://api.heigit.org/openrouteservice")
+GEOCODE_URL = env("GEOCODE_URL", default="https://api.heigit.org/pelias/v1/autocomplete")
 OPEN_METEO_URL = env("OPEN_METEO_URL", default="https://api.open-meteo.com/v1/forecast")
 PROVIDER_TIMEOUT_S = env.float("PROVIDER_TIMEOUT_S", default=20.0)
 
