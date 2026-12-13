@@ -137,6 +137,9 @@ class OrsClient:
             raise RoutingError("ORS_API_KEY is not configured")
         body = {
             "coordinates": [list(c) for c in coordinates],
+            # Ends snap within the default 350 m; a via point is just a nudge, so let it snap to
+            # the nearest road however far (otherwise most land in a field and get rejected).
+            "radiuses": [350] + [-1] * (len(coordinates) - 2) + [350],
             "instructions": True,
             "preference": "recommended",
             "options": {

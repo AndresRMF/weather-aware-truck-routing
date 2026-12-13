@@ -50,6 +50,7 @@ def ors_handler(request):
         geo = line(a, b)
         return httpx.Response(200, json={"features": [feature(geo, 4 * 3600, 420_000)]})
     via = coords[1]
+    assert body["radiuses"] == [350, -1, 350]  # via points snap to the nearest road
     bend = via[0] - (a[0] + b[0]) / 2
     geo = line(a, b, bend=bend * 1.6)
     slower = 4 * 3600 + abs(bend) * 3600
