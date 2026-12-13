@@ -97,8 +97,7 @@ def _corridor_points(routes) -> list[tuple[float, float]]:
     return pts[:CORRIDOR_MAX_POINTS]
 
 
-def _corridor_heatmap(pts, series, load_lbs, now):
-    base = weather.utc_hour(now)
+def _corridor_heatmap(pts, series, load_lbs, base):
     cells = []
     for (lat, lon), s in zip(pts, series):
         levels = []
@@ -192,11 +191,10 @@ def plan(req: TripRequest, client: routing.OrsClient | None = None, now=None) ->
         sampling.place_checkpoints(r.coords, r.vertex_seconds, req.departure, req.interval_miles)
         for r in routes
     ]
-    # One weather fetch (batched, concurrent) for every checkpoint AND the heatmap corridor.
+    # One weather fetch (batched, concurrent) for every checkpoint of every route. The heatmap
+    # corridor is fetched separately (heatmap_for), so the routes come back sooner.
     flat = [cp for cps in per_route_cps for cp in cps]
-    corridor = _corridor_points(routes)
-    series = weather.fetch_hourly([(cp.lat, cp.lon) for cp in flat] + corridor)
-    cp_series, corridor_series = series[: len(flat)], series[len(flat) :]
+    cp_series = weather.fetch_hourly([(cp.lat, cp.lon) for cp in flat])
     per_route_series, k = [], 0
     for cps in per_route_cps:
         per_route_series.append(cp_series[k : k + len(cps)])
@@ -232,6 +230,29 @@ def plan(req: TripRequest, client: routing.OrsClient | None = None, now=None) ->
         "departure_scan": departure_scan(
             routes, per_route_cps, per_route_series, req, now, best
         ),
-        "heatmap": _corridor_heatmap(corridor, corridor_series, req.load_lbs, now),
+        # The slider's hour 0. The heatmap (heatmap_for) is computed against this same hour.
+        "forecast": {"base_time": weather.utc_hour(now).isoformat(), "hours": FORECAST_HORIZON_HOURS},
         "generated_at": now.isoformat(),
     }
+
+
+@dataclass
+class _StoredRoute:
+    coords: list[tuple[float, float]]
+    distance_miles: float
+
+
+def heatmap_for(plan_payload: dict, load_lbs: float) -> dict:
+    """The corridor heatmap for a stored plan, rebuilt from its saved route geometry.
+
+    Kept out of plan() on purpose: it is the bulk of the forecast points, and the routes and the
+    recommendation don't need it. The frontend asks for it right after the plan arrives.
+    """
+    routes = [
+        _StoredRoute([tuple(c) for c in r["geometry"]], r["distance_miles"])
+        for r in plan_payload["routes"]
+    ]
+    pts = _corridor_points(routes)
+    series = weather.fetch_hourly(pts)
+    base = datetime.fromisoformat(plan_payload["forecast"]["base_time"])
+    return _corridor_heatmap(pts, series, load_lbs, base)

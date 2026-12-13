@@ -1,4 +1,4 @@
-"""Hourly forecasts from Open-Meteo (free, no key), batched by location.
+"""Hourly forecasts from Open-Meteo (free, no key), batched by location, with MET Norway as fallback.
 
 Units are requested in mph and inches, so values compare directly with the brief's thresholds.
 Hourly precipitation is the total for that hour, i.e. already in/hr.
@@ -17,6 +17,7 @@ import httpx
 from django.conf import settings
 from django.core.cache import cache
 
+from apps.trips.services import metno
 from apps.trips.services.risk import Weather
 
 log = logging.getLogger(__name__)
@@ -109,7 +110,8 @@ def _fetch_chunk(chunk: list[tuple[float, float]]) -> list:
             reason = resp.json().get("reason", "")
         except ValueError:
             reason = ""
-        raise WeatherError(f"weather provider returned {resp.status_code}" + (f": {reason}" if reason else ""))
+        msg = f"weather provider returned {resp.status_code}" + (f": {reason}" if reason else "")
+        raise (RateLimited if resp.status_code == 429 else WeatherError)(msg)
     data = resp.json()
     if isinstance(data, dict):  # a single location comes back as an object
         data = [data]
@@ -122,22 +124,49 @@ def _cell(lat: float, lon: float) -> tuple[float, float]:
     return (round(round(lat / GRID_DEG) * GRID_DEG, 3), round(round(lon / GRID_DEG) * GRID_DEG, 3))
 
 
+class RateLimited(WeatherError):
+    pass
+
+
+FALLBACK_FLAG = "wx:open-meteo-rate-limited"
+FALLBACK_FOR_S = 30 * 60
+
+
 def fetch_hourly(points: list[tuple[float, float]]) -> list[HourlySeries]:
     """points are (lat, lon). Returns one series per point, same order.
 
     Open-Meteo counts every location as a call, so points are first snapped to a GRID_DEG grid
     (about the resolution of the weather models behind it) and each cell is fetched once.
     Unique cells go out in batches of BATCH, a few batches at a time; results keep input order.
+
+    If Open-Meteo answers with a rate limit (its free quota is per IP, and cloud IPs are shared),
+    the same cells come from MET Norway instead, and Open-Meteo is skipped for FALLBACK_FOR_S.
     """
     cells = [_cell(lat, lon) for lat, lon in points]
     unique = list(dict.fromkeys(cells))
-    chunks = [unique[i : i + BATCH] for i in range(0, len(unique), BATCH)]
-    if not chunks:
+    if not unique:
         return []
+    series = None
+    if not cache.get(FALLBACK_FLAG):
+        try:
+            series = _from_open_meteo(unique)
+        except RateLimited as exc:
+            log.warning("Open-Meteo rate-limited (%s); using MET Norway for %d min", exc, FALLBACK_FOR_S // 60)
+            cache.set(FALLBACK_FLAG, True, timeout=FALLBACK_FOR_S)
+    if series is None:
+        try:
+            series = metno.fetch_cells(unique)
+        except metno.MetNoError as exc:
+            raise WeatherError(f"both weather providers failed; fallback said: {exc}") from exc
+    by_cell = dict(zip(unique, series))
+    return [by_cell[c] for c in cells]
+
+
+def _from_open_meteo(unique: list[tuple[float, float]]) -> list[HourlySeries]:
+    chunks = [unique[i : i + BATCH] for i in range(0, len(unique), BATCH)]
     with ThreadPoolExecutor(max_workers=min(PARALLEL_REQUESTS, len(chunks))) as pool:
         results = list(pool.map(_fetch_chunk, chunks))
-    by_cell = dict(zip(unique, (_parse(item) for data in results for item in data)))
-    return [by_cell[c] for c in cells]
+    return [_parse(item) for data in results for item in data]
 
 
 def utc_hour(dt: datetime) -> datetime:

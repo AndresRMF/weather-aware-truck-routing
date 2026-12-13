@@ -3,8 +3,9 @@
 A React + Django app that helps a truck driver pick the safest of three routes, given the weather
 the truck will meet **at the hour it reaches each point**, its load, and the travel time.
 
-- **Live app:** [HOSTED_FRONTEND_URL]
-- **API:** [HOSTED_BACKEND_URL]
+- **Live app:** <https://safe-truck-routing.vercel.app>
+- **API:** <https://truck-routing-api-14iy.onrender.com> (free Render instance: the first request after
+  15 idle minutes takes ~50 s while it wakes up)
 - **Walkthrough (Loom):** [LOOM_URL]
 
 ![Chicago → Denver with a simulated storm over Nebraska and Kansas](docs/screenshot.png)
@@ -85,9 +86,20 @@ that overlap the others by less than 80 %. All these requests go out in parallel
 ## Performance
 
 - **Planning a trip:** one route round trip (the requests run in parallel) and one weather fetch for
-  every checkpoint *and* the heatmap corridor, in batches of 50 locations fetched concurrently.
-  Forecasts are cached for 30 minutes. A Chicago → Denver plan takes about 5 s, down from 12 s when
+  every checkpoint *and* the heatmap corridor. Open-Meteo bills every location as a call, so points
+  are snapped to a 0.1° grid (~11 km, about the resolution of the models behind it) and each cell is
+  fetched once, in batches of 50 sent a few at a time. A rate-limit answer (429) is retried with a
+  short wait. Forecasts are cached for 30 minutes. A Chicago → Denver plan takes about 5 s, down from 12 s when
   the calls ran one after another.
+- **Heatmap loads after the routes:** the corridor is most of the forecast points, so the plan
+  (routes, checkpoints, recommendation, departure advisor) comes back first and the heatmap is
+  fetched right after from `GET /api/trips/<id>/heatmap/`, computed once and stored with the trip.
+- **Weather fallback:** Open-Meteo's free quota is counted per IP address, and a free cloud host
+  shares its outbound IP with many other apps, so the quota can be gone before this app makes a
+  call. When Open-Meteo answers with a rate limit, the same points come from MET Norway's
+  Locationforecast (free, global, no daily quota) for the next 30 minutes. Its wind comes in m/s and
+  its precipitation as liquid water, so precipitation at or below 0 °C counts as snow (1 mm of water ≈
+  0.7 cm of snow, the ratio Open-Meteo itself uses). Requests are paced under its 20/s limit.
 - **Heatmap slider:** the heatmap's GeoJSON is uploaded once per trip, with one property per forecast
   hour (`r0` … `r48`). Moving the slider only swaps the layer's `heatmap-weight` expression, so
   MapLibre redraws on the GPU without re-sending data.
@@ -105,10 +117,11 @@ backend/                     Django 5 + DRF
       sampling.py            checkpoints, ETAs, miles covered
       recommendation.py      route summaries and ranking
       routing.py             openrouteservice client (routes, via points, geocoding)
-      weather.py             Open-Meteo client (batched, concurrent, cached)
+      weather.py             Open-Meteo client (grid-deduped, batched, cached) + fallback switch
+      metno.py               MET Norway fallback client and unit conversion
       planner.py             ties it together; departure scan; heatmap corridor
-    views/ serializers.py    POST /api/trips/, GET /api/trips/<id>/, GET /api/geocode/?q=
-    tests/                   53 tests; providers mocked at the HTTP layer
+    views/ serializers.py    POST /api/trips/, GET /api/trips/<id>/[heatmap/], GET /api/geocode/?q=
+    tests/                   59 tests; providers mocked at the HTTP layer
 frontend/                    React 19 + TypeScript + Vite
   src/api/                   typed client, react-query hooks
   src/state/                 zustand store (trip, selected route, slider, focus/hover)
@@ -162,4 +175,4 @@ In production the frontend reads the API address from `VITE_API_URL`; the backen
 ## Data sources
 
 Routing and geocoding: openrouteservice by HeiGIT, © OpenStreetMap contributors. Weather:
-Open-Meteo. Map tiles: OpenFreeMap / OpenMapTiles.
+Open-Meteo, with MET Norway (Locationforecast 2.0, CC BY 4.0) as fallback. Map tiles: OpenFreeMap / OpenMapTiles.

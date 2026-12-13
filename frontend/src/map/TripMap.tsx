@@ -10,11 +10,11 @@ import {
   Popup,
 } from 'maplibre-gl'
 import { useEffect, useMemo, useRef } from 'react'
-import type { Checkpoint, RoutePlan, Trip } from '../api/types'
+import type { Checkpoint, Heatmap, RoutePlan, Trip } from '../api/types'
 import { dateTime, duration } from '../lib/format'
 import { truckPositionAt } from '../lib/position'
 import { RISK_COLORS, ROUTE_COLORS, UNKNOWN_COLOR, riskColor, routeLetter } from '../lib/risk'
-import { type CheckpointRef, useTripStore } from '../state/tripStore'
+import { type CheckpointRef, forecastWindow, useTripStore } from '../state/tripStore'
 
 // Free vector tiles, no API key (OpenFreeMap).
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
@@ -25,10 +25,10 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
  * hour (r0…r48). Moving the slider only swaps the `heatmap-weight` expression, so MapLibre
  * re-renders on the GPU without re-uploading any data — that's what keeps the slider smooth.
  */
-function heatmapData(trip: Trip): GeoJSON.FeatureCollection {
+function heatmapData(heatmap: Heatmap): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
-    features: trip.plan.heatmap.cells.map((c) => ({
+    features: heatmap.cells.map((c) => ({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
       properties: Object.fromEntries(c.risk.map((r, h) => [`r${h}`, r ?? 0])),
@@ -196,11 +196,11 @@ export function TripMap() {
   const mapRef = useRef<MLMap | null>(null)
   const loaded = useRef(false)
   const pending = useRef<((map: MLMap) => void)[]>([])
-  const { trip, selectedRoute, forecastHour, showHeatmap, selectRoute, focus, hover } = useTripStore()
+  const { trip, heatmap, selectedRoute, forecastHour, showHeatmap, selectRoute, focus, hover } = useTripStore()
   const labels = useRef<Marker[]>([])
   const focusPopup = useRef<Popup | null>(null)
 
-  const heat = useMemo(() => (trip ? heatmapData(trip) : EMPTY), [trip])
+  const heat = useMemo(() => (heatmap ? heatmapData(heatmap) : EMPTY), [heatmap])
   const routes = useMemo(() => (trip ? routesData(trip) : EMPTY), [trip])
   const checkpoints = useMemo(() => (trip ? checkpointsData(trip) : EMPTY), [trip])
 
@@ -260,10 +260,15 @@ export function TripMap() {
     else pending.current.push(fn)
   }
 
+  // The heatmap arrives after the routes: upload it on its own, without moving the view.
+  useEffect(() => {
+    whenReady((map) => (map.getSource('heat') as GeoJSONSource).setData(heat))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heat])
+
   // New trip → push data and fit the view to the routes.
   useEffect(() => {
     whenReady((map) => {
-      ;(map.getSource('heat') as GeoJSONSource).setData(heat)
       ;(map.getSource('routes') as GeoJSONSource).setData(routes)
       ;(map.getSource('checkpoints') as GeoJSONSource).setData(checkpoints)
       if (!trip) return
@@ -272,7 +277,7 @@ export function TripMap() {
       map.fitBounds(bounds, { padding: 60, duration: 800 })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heat, routes, checkpoints])
+  }, [routes, checkpoints])
 
   // Selected route stands out; checkpoints of other routes fade.
   useEffect(() => {
@@ -292,7 +297,7 @@ export function TripMap() {
       map.setPaintProperty('heat', 'heatmap-weight', ['/', ['get', `r${forecastHour}`], 4])
       map.setLayoutProperty('heat', 'visibility', showHeatmap ? 'visible' : 'none')
       const route = trip?.plan.routes.find((r) => r.index === selectedRoute)
-      const when = trip ? new Date(new Date(trip.plan.heatmap.base_time).getTime() + forecastHour * 3_600_000) : null
+      const when = trip ? new Date(new Date(forecastWindow(trip).base_time).getTime() + forecastHour * 3_600_000) : null
       const pos = route && when ? truckPositionAt(route.checkpoints, when) : null
       ;(map.getSource('truck') as GeoJSONSource).setData(
         pos

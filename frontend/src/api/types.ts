@@ -73,7 +73,10 @@ export interface Plan {
   no_travel_warning: boolean
   routes: RoutePlan[]
   departure_scan: DepartureScan
-  heatmap: Heatmap
+  /** Hour 0 of the forecast slider; the heatmap is computed against it. */
+  forecast?: { base_time: string; hours: number }
+  /** Present once fetched (GET /api/trips/<id>/heatmap/); older saved plans embed it. */
+  heatmap?: Heatmap
   generated_at: string
 }
 

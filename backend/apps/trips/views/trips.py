@@ -1,5 +1,6 @@
 import logging
 
+from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.generics import RetrieveAPIView
 from rest_framework.response import Response
@@ -48,6 +49,23 @@ class TripCreateView(APIView):
 class TripDetailView(RetrieveAPIView):
     queryset = Trip.objects.all()
     serializer_class = TripSerializer
+
+
+class TripHeatmapView(APIView):
+    """GET the corridor heatmap for a stored trip; computed on first request, then stored."""
+
+    def get(self, request, pk):
+        trip = get_object_or_404(Trip, pk=pk)
+        if "heatmap" not in trip.plan:
+            if "forecast" not in trip.plan:
+                return Response({"detail": "this trip has no forecast window"}, status=status.HTTP_404_NOT_FOUND)
+            try:
+                trip.plan["heatmap"] = planner.heatmap_for(trip.plan, trip.load_lbs)
+            except WeatherError as exc:
+                log.warning("heatmap failed: %s", exc)
+                return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            trip.save(update_fields=["plan"])
+        return Response(trip.plan["heatmap"])
 
 
 class GeocodeView(APIView):

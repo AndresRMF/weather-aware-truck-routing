@@ -112,9 +112,22 @@ def test_plan_returns_three_routes_and_avoids_the_storm(client, providers):
     assert plan["recommendation_reason"].startswith("Recommended for")
     cp = rec["checkpoints"]
     assert cp[0]["mile"] == 0 and cp[1]["mile"] == pytest.approx(25, abs=0.1)
-    assert plan["heatmap"]["hours"] == 48
-    assert all(len(c["risk"]) == 49 for c in plan["heatmap"]["cells"])
+    assert "heatmap" not in plan and plan["forecast"]["hours"] == 48
     assert Trip.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_heatmap_is_computed_on_request_and_stored(client, providers):
+    trip_id = client.post("/api/trips/", payload(), content_type="application/json").json()["id"]
+    resp = client.get(f"/api/trips/{trip_id}/heatmap/")
+    assert resp.status_code == 200
+    heat = resp.json()
+    assert heat["hours"] == 48 and heat["cells"]
+    assert all(len(c["risk"]) == 49 for c in heat["cells"])
+    # The stormy cells east of -89.0 show up as No Travel for this load.
+    assert any(4 in c["risk"] for c in heat["cells"])
+    saved = Trip.objects.get(pk=trip_id).plan
+    assert saved["heatmap"] == heat and heat["base_time"] == saved["forecast"]["base_time"]
 
 
 @pytest.mark.django_db
@@ -226,13 +239,69 @@ def test_rate_limit_is_retried(settings, monkeypatch):
         assert len(weather.fetch_hourly([(41.0, -88.0)])) == 1
 
 
-def test_rate_limit_that_persists_names_the_reason(settings, monkeypatch):
+
+METNO = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+
+
+def metno_doc(start_ts, temp_c=5.0, mm_1h=0.0, wind_ms=4.0):
+    """60 hourly steps, then 6-hourly steps: the shape MET Norway returns."""
+    def iso(t):
+        return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    steps = []
+    for h in range(60):
+        steps.append({"time": iso(start_ts + h * 3600), "data": {
+            "instant": {"details": {"wind_speed": wind_ms, "air_temperature": temp_c}},
+            "next_1_hours": {"details": {"precipitation_amount": mm_1h}},
+            "next_6_hours": {"details": {"precipitation_amount": mm_1h * 6}}}})
+    for k in range(6):
+        steps.append({"time": iso(start_ts + (60 + 6 * k) * 3600), "data": {
+            "instant": {"details": {"wind_speed": wind_ms, "air_temperature": temp_c}},
+            "next_6_hours": {"details": {"precipitation_amount": 12.0}}}})
+    return {"properties": {"timeseries": steps}}
+
+
+def test_metno_parse_units_snow_and_six_hour_blocks():
+    from apps.trips.services import metno
+
+    t0 = 1_800_000_000 - 1_800_000_000 % 3600
+    cold = metno.parse(metno_doc(t0, temp_c=-3.0, mm_1h=2.54, wind_ms=10.0))
+    assert cold.times[0] == t0 and cold.times[1] - cold.times[0] == 3600
+    assert cold.wind_mph[0] == pytest.approx(22.37, abs=0.01)  # 10 m/s
+    assert cold.rain_in[0] == 0 and cold.snow_in[0] == pytest.approx(0.7, abs=0.001)  # 2.54 mm water
+    # A 6-hour block of 12 mm is spread as 2 mm/h over its six hours.
+    i = cold.index_of(datetime.fromtimestamp(t0 + 62 * 3600, timezone.utc))
+    assert cold.snow_in[i] == pytest.approx(2 * 0.7 / 2.54, abs=0.001)
+    warm = metno.parse(metno_doc(t0, temp_c=4.0, mm_1h=2.54))
+    assert warm.rain_in[0] == pytest.approx(0.1, abs=0.0001) and warm.snow_in[0] == 0
+
+
+def test_rate_limit_falls_back_to_met_norway(settings, monkeypatch):
     from apps.trips.services import weather
 
     cache.clear()
     settings.OPEN_METEO_URL = METEO
     monkeypatch.setattr(weather, "RETRY_WAITS_S", (0.0, 0.0))
+    now_h = int(datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0).timestamp())
+    with respx.mock as mock:
+        om = mock.get(METEO).mock(
+            return_value=httpx.Response(429, json={"reason": "Daily API request limit exceeded"}))
+        mn = mock.get(METNO).mock(return_value=httpx.Response(200, json=metno_doc(now_h, wind_ms=22.0)))
+        first = weather.fetch_hourly([(41.0, -88.0), (39.0, -90.0)])
+        second = weather.fetch_hourly([(40.0, -89.0)])
+    assert len(first) == 2 and first[0].wind_mph[0] == pytest.approx(49.21, abs=0.01)
+    assert mn.call_count == 3
+    assert om.call_count == 3  # 1 try + 2 retries, then Open-Meteo is skipped for a while
+    assert len(second) == 1
+
+
+def test_both_providers_down_is_a_clear_error(settings, monkeypatch):
+    from apps.trips.services import weather
+
+    cache.clear()
+    settings.OPEN_METEO_URL = METEO
+    monkeypatch.setattr(weather, "RETRY_WAITS_S", (0.0,))
     with respx.mock as mock:
         mock.get(METEO).mock(return_value=httpx.Response(429, json={"reason": "Daily API request limit exceeded"}))
-        with pytest.raises(weather.WeatherError, match="Daily API request limit"):
+        mock.get(METNO).mock(return_value=httpx.Response(503))
+        with pytest.raises(weather.WeatherError, match="both weather providers failed"):
             weather.fetch_hourly([(41.0, -88.0)])

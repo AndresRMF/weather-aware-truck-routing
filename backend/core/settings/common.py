@@ -79,6 +79,11 @@ ORS_BASE_URL = env("ORS_BASE_URL", default="https://api.heigit.org/openrouteserv
 GEOCODE_URL = env("GEOCODE_URL", default="https://api.heigit.org/pelias/v1/autocomplete")
 OPEN_METEO_URL = env("OPEN_METEO_URL", default="https://api.open-meteo.com/v1/forecast")
 PROVIDER_TIMEOUT_S = env.float("PROVIDER_TIMEOUT_S", default=20.0)
+# MET Norway asks every client to identify itself (app name + a contact URL).
+METNO_USER_AGENT = env(
+    "METNO_USER_AGENT",
+    default="weather-aware-truck-routing/1.0 https://safe-truck-routing.vercel.app",
+)
 
 CACHES = {
     "default": {

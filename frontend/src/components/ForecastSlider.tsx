@@ -1,11 +1,13 @@
 import { dateTime } from '../lib/format'
 import { RISK_COLORS, RISK_LABELS } from '../lib/risk'
-import { departureHour, useTripStore } from '../state/tripStore'
+import { useHeatmap } from '../api/useHeatmap'
+import { departureHour, forecastWindow, useTripStore } from '../state/tripStore'
 
 export function ForecastSlider() {
-  const { trip, forecastHour, setForecastHour, showHeatmap, toggleHeatmap } = useTripStore()
+  const { trip, heatmap, forecastHour, setForecastHour, showHeatmap, toggleHeatmap } = useTripStore()
+  const { loading, error } = useHeatmap()
   if (!trip) return null
-  const { base_time, hours } = trip.plan.heatmap
+  const { base_time, hours } = forecastWindow(trip)
   const at = new Date(new Date(base_time).getTime() + forecastHour * 3_600_000)
   const dep = departureHour(trip)
 
@@ -16,7 +18,13 @@ export function ForecastSlider() {
         <span className="num font-cond text-[18px] font-bold text-strong">+{forecastHour} h</span>
         <span className="num text-[13px] text-ink">{dateTime(at.toISOString())}</span>
         <label className="ml-auto flex items-center gap-1.5 text-[12.5px] text-muted">
-          <input type="checkbox" checked={showHeatmap} onChange={toggleHeatmap} /> Heatmap
+          {loading ? (
+            <>Loading heatmap <span className="dots-busy" /></>
+          ) : error ? (
+            <span className="text-bad" title={error.message}>Heatmap unavailable</span>
+          ) : (
+            <><input type="checkbox" checked={showHeatmap} onChange={toggleHeatmap} disabled={!heatmap} /> Heatmap</>
+          )}
         </label>
       </div>
       <div className="relative mt-2">

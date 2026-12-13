@@ -1,4 +1,4 @@
-import type { Place, Trip, TripInput } from './types'
+import type { Heatmap, Place, Trip, TripInput } from './types'
 
 const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -36,4 +36,5 @@ export const api = {
   planTrip: (input: TripInput) =>
     request<Trip>('/api/trips/', { method: 'POST', body: JSON.stringify(input) }),
   getTrip: (id: string) => request<Trip>(`/api/trips/${id}/`),
+  getHeatmap: (id: string) => request<Heatmap>(`/api/trips/${id}/heatmap/`),
 }
