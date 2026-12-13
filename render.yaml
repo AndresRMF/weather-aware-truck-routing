@@ -1,0 +1,31 @@
+# Render Blueprint: the Django API + a Postgres database (free plans).
+# ORS_API_KEY and CORS_ALLOWED_ORIGINS are asked for in the dashboard, never stored here.
+services:
+  - type: web
+    name: truck-routing-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
+    startCommand: gunicorn core.wsgi --workers 2 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: .onrender.com
+      - key: ORS_API_KEY
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-routing-db
+          property: connectionString
+
+databases:
+  - name: truck-routing-db
+    plan: free
+    databaseName: truck_routing
