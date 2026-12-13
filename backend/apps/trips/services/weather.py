@@ -82,8 +82,8 @@ def _get_with_retry(params) -> httpx.Response:
             resp = httpx.get(settings.OPEN_METEO_URL, params=params, timeout=settings.PROVIDER_TIMEOUT_S)
         except httpx.HTTPError as exc:
             raise WeatherError(f"weather provider unreachable: {exc}") from exc
-        if resp.status_code != 429 or wait is None:
-            return resp
+        if resp.status_code != 429 or wait is None or "daily" in resp.text.lower():
+            return resp  # a daily limit won't clear in seconds: don't wait for it
         log.warning("Open-Meteo rate limit (attempt %d), retrying in %.1f s", attempt + 1, wait)
         time.sleep(wait)
     return resp  # pragma: no cover

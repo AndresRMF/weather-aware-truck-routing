@@ -24,7 +24,7 @@ from django.core.cache import cache
 URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 PARALLEL_REQUESTS = 12
 MAX_REQUESTS_PER_S = 18  # MET Norway's limit is 20/s per client
-GRID_DEG = 0.15  # ~16 km cells: one request per location, so the fallback groups points more
+GRID_DEG = 0.2  # ~22 km cells: one request per location, so the fallback groups points more
 MS_TO_MPH = 2.236936
 MM_TO_IN = 1 / 25.4
 SNOW_CM_PER_MM_WATER = 0.7
@@ -34,6 +34,24 @@ HOUR = 3600
 
 class MetNoError(Exception):
     pass
+
+
+# One pooled client for all requests: keep-alive skips a TLS handshake per location, which is
+# most of the cost on a small (0.1 CPU) host. httpx.Client is safe to share across threads.
+_client: httpx.Client | None = None
+_client_lock = threading.Lock()
+
+
+def _http() -> httpx.Client:
+    global _client
+    with _client_lock:
+        if _client is None:
+            _client = httpx.Client(
+                headers={"User-Agent": settings.METNO_USER_AGENT, "Accept-Encoding": "gzip"},
+                timeout=settings.PROVIDER_TIMEOUT_S,
+                limits=httpx.Limits(max_connections=PARALLEL_REQUESTS, max_keepalive_connections=PARALLEL_REQUESTS),
+            )
+        return _client
 
 
 class _Pacer:
@@ -114,12 +132,7 @@ def _fetch_one(cell: tuple[float, float], pacer: _Pacer):
     if doc is None:
         pacer.wait()
         try:
-            resp = httpx.get(
-                URL,
-                params={"lat": f"{lat:.2f}", "lon": f"{lon:.2f}"},
-                headers={"User-Agent": settings.METNO_USER_AGENT},
-                timeout=settings.PROVIDER_TIMEOUT_S,
-            )
+            resp = _http().get(URL, params={"lat": f"{lat:.2f}", "lon": f"{lon:.2f}"})
         except httpx.HTTPError as exc:
             raise MetNoError(f"MET Norway unreachable: {exc}") from exc
         if resp.status_code != 200:
