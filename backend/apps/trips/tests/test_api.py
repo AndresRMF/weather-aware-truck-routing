@@ -290,7 +290,7 @@ def test_rate_limit_falls_back_to_met_norway(settings, monkeypatch):
         second = weather.fetch_hourly([(40.0, -89.0)])
     assert len(first) == 2 and first[0].wind_mph[0] == pytest.approx(49.21, abs=0.01)
     assert mn.call_count == 3
-    assert om.call_count == 3  # 1 try + 2 retries, then Open-Meteo is skipped for a while
+    assert om.call_count == 1  # a daily limit is not retried, then Open-Meteo is skipped for a while
     assert len(second) == 1
 
 
