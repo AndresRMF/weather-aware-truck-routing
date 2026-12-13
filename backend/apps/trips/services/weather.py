@@ -6,6 +6,8 @@ Rain = `rain` + `showers` (Open-Meteo splits large-scale rain from convective sh
 """
 
 import hashlib
+import logging
+import time
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -17,8 +19,12 @@ from django.core.cache import cache
 
 from apps.trips.services.risk import Weather
 
+log = logging.getLogger(__name__)
+
 BATCH = 50
-PARALLEL_REQUESTS = 4
+PARALLEL_REQUESTS = 3
+GRID_DEG = 0.1  # ~11 km; Open-Meteo's models are ~3-11 km, so finer adds calls, not detail
+RETRY_WAITS_S = (1.5, 4.0)
 FORECAST_DAYS = 4  # 48 h slider + trips that run past it
 HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall"
 
@@ -68,6 +74,20 @@ def _parse(item) -> HourlySeries:
     )
 
 
+def _get_with_retry(params) -> httpx.Response:
+    """GET the forecast; on 429 (rate limit) wait and retry a couple of times."""
+    for attempt, wait in enumerate((*RETRY_WAITS_S, None)):
+        try:
+            resp = httpx.get(settings.OPEN_METEO_URL, params=params, timeout=settings.PROVIDER_TIMEOUT_S)
+        except httpx.HTTPError as exc:
+            raise WeatherError(f"weather provider unreachable: {exc}") from exc
+        if resp.status_code != 429 or wait is None:
+            return resp
+        log.warning("Open-Meteo rate limit (attempt %d), retrying in %.1f s", attempt + 1, wait)
+        time.sleep(wait)
+    return resp  # pragma: no cover
+
+
 def _fetch_chunk(chunk: list[tuple[float, float]]) -> list:
     key = "wx:" + hashlib.sha1(json.dumps(chunk).encode()).hexdigest()
     data = cache.get(key)
@@ -83,12 +103,13 @@ def _fetch_chunk(chunk: list[tuple[float, float]]) -> list:
         "timeformat": "unixtime",
         "forecast_days": FORECAST_DAYS,
     }
-    try:
-        resp = httpx.get(settings.OPEN_METEO_URL, params=params, timeout=settings.PROVIDER_TIMEOUT_S)
-    except httpx.HTTPError as exc:
-        raise WeatherError(f"weather provider unreachable: {exc}") from exc
+    resp = _get_with_retry(params)
     if resp.status_code != 200:
-        raise WeatherError(f"weather provider returned {resp.status_code}")
+        try:
+            reason = resp.json().get("reason", "")
+        except ValueError:
+            reason = ""
+        raise WeatherError(f"weather provider returned {resp.status_code}" + (f": {reason}" if reason else ""))
     data = resp.json()
     if isinstance(data, dict):  # a single location comes back as an object
         data = [data]
@@ -96,21 +117,27 @@ def _fetch_chunk(chunk: list[tuple[float, float]]) -> list:
     return data
 
 
+def _cell(lat: float, lon: float) -> tuple[float, float]:
+    """Snap to the forecast grid we query: points in one ~11 km cell share one forecast."""
+    return (round(round(lat / GRID_DEG) * GRID_DEG, 3), round(round(lon / GRID_DEG) * GRID_DEG, 3))
+
+
 def fetch_hourly(points: list[tuple[float, float]]) -> list[HourlySeries]:
     """points are (lat, lon). Returns one series per point, same order.
 
-    Batches of BATCH locations are fetched concurrently (a few at a time, to stay polite to the
-    free API); results keep the input order.
+    Open-Meteo counts every location as a call, so points are first snapped to a GRID_DEG grid
+    (about the resolution of the weather models behind it) and each cell is fetched once.
+    Unique cells go out in batches of BATCH, a few batches at a time; results keep input order.
     """
-    chunks = [
-        [(round(lat, 3), round(lon, 3)) for lat, lon in points[start : start + BATCH]]
-        for start in range(0, len(points), BATCH)
-    ]
+    cells = [_cell(lat, lon) for lat, lon in points]
+    unique = list(dict.fromkeys(cells))
+    chunks = [unique[i : i + BATCH] for i in range(0, len(unique), BATCH)]
     if not chunks:
         return []
     with ThreadPoolExecutor(max_workers=min(PARALLEL_REQUESTS, len(chunks))) as pool:
         results = list(pool.map(_fetch_chunk, chunks))
-    return [_parse(item) for data in results for item in data]
+    by_cell = dict(zip(unique, (_parse(item) for data in results for item in data)))
+    return [by_cell[c] for c in cells]
 
 
 def utc_hour(dt: datetime) -> datetime:

@@ -9,7 +9,7 @@ from apps.trips.constants import FORECAST_HORIZON_HOURS, METERS_PER_MILE, RiskLe
 from apps.trips.services import recommendation, risk, routing, sampling, weather
 
 CORRIDOR_OFFSET_MILES = 20  # heatmap width on each side of a route
-CORRIDOR_MAX_POINTS = 400
+CORRIDOR_MAX_POINTS = 220
 CORRIDOR_SNAP_DEG = 0.15  # ~10 mi; dedupes points shared by overlapping routes
 DEPARTURE_STEP_HOURS = 1
 

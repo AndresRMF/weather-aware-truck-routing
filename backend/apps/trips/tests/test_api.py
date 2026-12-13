@@ -107,7 +107,9 @@ def test_plan_returns_three_routes_and_avoids_the_storm(client, providers):
     assert plan["recommended_index"] != fastest["index"]
     rec = routes[plan["recommended_index"]]
     assert rec["rank"] == 1
-    assert "No Travel" in plan["recommendation_reason"]
+    nt = lambda r: r["summary"]["miles_by_level"]["No Travel"]  # noqa: E731
+    assert nt(rec) < nt(fastest)
+    assert plan["recommendation_reason"].startswith("Recommended for")
     cp = rec["checkpoints"]
     assert cp[0]["mile"] == 0 and cp[1]["mile"] == pytest.approx(25, abs=0.1)
     assert plan["heatmap"]["hours"] == 48
@@ -192,3 +194,45 @@ def test_no_suggestion_when_already_calm(client, providers):
     # The recommended route already avoids the stationary storm; waiting can't improve it.
     assert plan["departure_scan"]["suggestion"] is None
     assert len(plan["departure_scan"]["options"]) >= 46
+
+
+def test_points_in_one_grid_cell_share_one_forecast_call(settings):
+    """Open-Meteo bills per location: nearby points must collapse into one requested cell."""
+    from apps.trips.services import weather
+
+    cache.clear()
+    settings.OPEN_METEO_URL = METEO
+    with respx.mock as mock:
+        route = mock.get(METEO).mock(side_effect=meteo_handler)
+        series = weather.fetch_hourly([(41.001, -88.001), (41.02, -88.03), (39.0, -90.0)])
+    assert len(series) == 3 and series[0] is series[1]
+    sent = route.calls[0].request.url.params["latitude"].split(",")
+    assert len(sent) == 2
+
+
+def test_rate_limit_is_retried(settings, monkeypatch):
+    from apps.trips.services import weather
+
+    cache.clear()
+    settings.OPEN_METEO_URL = METEO
+    monkeypatch.setattr(weather, "RETRY_WAITS_S", (0.0, 0.0))
+    responses = iter([httpx.Response(429, json={"reason": "Minutely API request limit exceeded"})])
+
+    def flaky(request):
+        return next(responses, None) or meteo_handler(request)
+
+    with respx.mock as mock:
+        mock.get(METEO).mock(side_effect=flaky)
+        assert len(weather.fetch_hourly([(41.0, -88.0)])) == 1
+
+
+def test_rate_limit_that_persists_names_the_reason(settings, monkeypatch):
+    from apps.trips.services import weather
+
+    cache.clear()
+    settings.OPEN_METEO_URL = METEO
+    monkeypatch.setattr(weather, "RETRY_WAITS_S", (0.0, 0.0))
+    with respx.mock as mock:
+        mock.get(METEO).mock(return_value=httpx.Response(429, json={"reason": "Daily API request limit exceeded"}))
+        with pytest.raises(weather.WeatherError, match="Daily API request limit"):
+            weather.fetch_hourly([(41.0, -88.0)])
