@@ -83,6 +83,27 @@ body {
 
 input[type='range'] { accent-color: var(--ac); }
 
+/* on-map route labels */
+.route-label {
+  display: flex; align-items: center; gap: 7px;
+  padding: 3px 8px 3px 3px;
+  background: var(--f); color: var(--t);
+  font: 600 12px/1.2 Barlow, sans-serif; font-variant-numeric: tabular-nums;
+  white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 8px #0003;
+  opacity: 0.88; transition: opacity 0.16s, transform 0.16s;
+}
+.route-label:hover, .route-label.is-selected { opacity: 1; }
+.route-label.is-selected { outline: 2px solid var(--ac); z-index: 2; }
+.route-label-key {
+  display: grid; place-items: center; width: 18px; height: 18px;
+  color: #fff; font: 700 12px 'Barlow Condensed', sans-serif;
+}
+.route-label-risk { display: flex; align-items: center; gap: 4px; color: var(--q); font-weight: 500; }
+.route-label-risk i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.route-label-rec { color: var(--so); background: var(--ac); padding: 0 5px; font: 700 10.5px/1.6 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+.maplibregl-popup-close-button { color: var(--q); font-size: 16px; padding: 0 6px; }
+
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .rise { animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 @media (prefers-reduced-motion: reduce) {

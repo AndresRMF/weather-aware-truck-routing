@@ -1,7 +1,7 @@
 import { dateTime, duration, miles } from '../lib/format'
 import { RISK_COLORS, RISK_LABELS, ROUTE_COLORS, routeLetter } from '../lib/risk'
 import { useTripStore } from '../state/tripStore'
-import { RiskBar } from './RiskBar'
+import { RiskProfile } from './RiskProfile'
 
 export function RouteList() {
   const { trip, selectedRoute, selectRoute } = useTripStore()
@@ -34,7 +34,7 @@ export function RouteList() {
                 {rec && <span className="tag bg-accent text-sheet">Recommended</span>}
                 <span className="ml-auto num text-[12px] text-muted">{miles(r.distance_miles)} · {duration(r.duration_s)}</span>
               </div>
-              <div className="mt-2"><RiskBar miles={s.miles_by_level} /></div>
+              <div className="mt-2"><RiskProfile route={r} /></div>
               <div className="num mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-muted">
                 <span>Arrives {dateTime(r.arrival)}</span>
                 {RISK_LABELS.slice(1).map((l, k) =>

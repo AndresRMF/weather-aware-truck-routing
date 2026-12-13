@@ -41,6 +41,25 @@ export interface Heatmap {
   cells: { lat: number; lon: number; risk: (number | null)[] }[]
 }
 
+export interface DepartureOption {
+  offset_hours: number
+  departure: string
+  route_index: number
+  max_risk: RiskLabel
+  max_risk_level: number
+  no_travel_miles: number
+  severe_miles: number
+  high_miles: number
+  average_risk: number
+  unknown_miles: number
+}
+
+export interface DepartureScan {
+  step_hours: number
+  options: DepartureOption[]
+  suggestion: DepartureOption | null
+}
+
 export interface Plan {
   request: {
     origin: [number, number]
@@ -53,6 +72,7 @@ export interface Plan {
   recommendation_reason: string
   no_travel_warning: boolean
   routes: RoutePlan[]
+  departure_scan: DepartureScan
   heatmap: Heatmap
   generated_at: string
 }

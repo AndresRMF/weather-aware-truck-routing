@@ -10,6 +10,6 @@ export function riskColor(level: number | null | undefined): string {
   return level == null ? UNKNOWN_COLOR : RISK_COLORS[level]
 }
 
-// Cool blues and teal, kept apart from the warm risk ramp.
-export const ROUTE_COLORS = ['#2563eb', '#0e9aa7', '#7c6fd6']
+// Blue, teal and graphite: kept apart from the risk ramp (no purples, no reds).
+export const ROUTE_COLORS = ['#2563eb', '#0e9aa7', '#52525b']
 export const routeLetter = (i: number) => String.fromCharCode(65 + i)

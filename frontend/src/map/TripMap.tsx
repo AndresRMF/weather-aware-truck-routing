@@ -5,15 +5,16 @@ import {
   LngLatBounds,
   Map as MLMap,
   type MapLayerMouseEvent,
+  Marker,
   NavigationControl,
   Popup,
 } from 'maplibre-gl'
 import { useEffect, useMemo, useRef } from 'react'
-import type { Trip } from '../api/types'
-import { dateTime } from '../lib/format'
+import type { Checkpoint, RoutePlan, Trip } from '../api/types'
+import { dateTime, duration } from '../lib/format'
 import { truckPositionAt } from '../lib/position'
-import { RISK_COLORS, ROUTE_COLORS, UNKNOWN_COLOR, riskColor } from '../lib/risk'
-import { useTripStore } from '../state/tripStore'
+import { RISK_COLORS, ROUTE_COLORS, UNKNOWN_COLOR, riskColor, routeLetter } from '../lib/risk'
+import { type CheckpointRef, useTripStore } from '../state/tripStore'
 
 // Free vector tiles, no API key (OpenFreeMap).
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
@@ -55,6 +56,7 @@ function checkpointsData(trip: Trip): GeoJSON.FeatureCollection {
         geometry: { type: 'Point' as const, coordinates: [c.lon, c.lat] },
         properties: {
           route: r.index,
+          cp: c.index,
           level: c.risk_level ?? -1,
           risk: c.risk ?? 'No forecast',
           mile: c.mile,
@@ -75,11 +77,47 @@ const riskColorExpr: ExpressionSpecification = [
   UNKNOWN_COLOR,
 ]
 
+function checkpointHtml(routeIdx: number, c: Checkpoint): string {
+  const wx = c.weather
+    ? `Wind ${c.weather.wind_mph} mph · Rain ${c.weather.rain_in_hr} in/h · Snow ${c.weather.snow_in_hr} in/h`
+    : '<em>Beyond forecast window</em>'
+  return (
+    `<strong>Route ${routeLetter(routeIdx)} · mile ${c.mile.toFixed(0)}</strong> · ` +
+    `<span style="color:${riskColor(c.risk_level)}">${c.risk ?? 'No forecast'}</span><br/>` +
+    `ETA ${dateTime(c.eta)}<br/>${wx}` +
+    (c.drivers.length ? `<br/>Driven by ${c.drivers.join(', ')}` : '')
+  )
+}
+
+const LABEL_AT = [0.42, 0.58, 0.5] // where along each route its label sits, staggered
+
+/** A small on-map summary for each route: letter, travel time and worst risk. */
+function routeLabel(r: RoutePlan, recommended: boolean, onClick: () => void): Marker {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'route-label'
+  el.dataset.route = String(r.index)
+  const worst = r.summary.max_risk
+  const worstLevel = ['Low', 'Moderate', 'High', 'Severe', 'No Travel'].indexOf(worst)
+  el.innerHTML =
+    `<span class="route-label-key" style="background:${ROUTE_COLORS[r.index]}">${routeLetter(r.index)}</span>` +
+    `<span>${duration(r.duration_s)}</span>` +
+    `<span class="route-label-risk"><i style="background:${RISK_COLORS[worstLevel]}"></i>${worst}</span>` +
+    (recommended ? '<span class="route-label-rec">Best</span>' : '')
+  el.addEventListener('click', (e) => {
+    e.stopPropagation()
+    onClick()
+  })
+  const at = r.geometry[Math.floor((r.geometry.length - 1) * LABEL_AT[r.index % LABEL_AT.length])]
+  return new Marker({ element: el, anchor: 'bottom', offset: [0, -8] }).setLngLat(at)
+}
+
 function addLayers(map: MLMap) {
   map.addSource('heat', { type: 'geojson', data: EMPTY })
   map.addSource('routes', { type: 'geojson', data: EMPTY })
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
   map.addSource('truck', { type: 'geojson', data: EMPTY })
+  map.addSource('rings', { type: 'geojson', data: EMPTY })
 
   map.addLayer({
     id: 'heat',
@@ -130,6 +168,17 @@ function addLayers(map: MLMap) {
     },
   })
   map.addLayer({
+    id: 'rings',
+    type: 'circle',
+    source: 'rings',
+    paint: {
+      'circle-radius': ['case', ['get', 'focus'], 13, 11],
+      'circle-color': 'rgba(0,0,0,0)',
+      'circle-stroke-color': ['case', ['get', 'focus'], '#f2a900', '#2b3036'],
+      'circle-stroke-width': ['case', ['get', 'focus'], 3, 2],
+    },
+  })
+  map.addLayer({
     id: 'truck',
     type: 'circle',
     source: 'truck',
@@ -147,7 +196,9 @@ export function TripMap() {
   const mapRef = useRef<MLMap | null>(null)
   const loaded = useRef(false)
   const pending = useRef<((map: MLMap) => void)[]>([])
-  const { trip, selectedRoute, forecastHour, showHeatmap, selectRoute } = useTripStore()
+  const { trip, selectedRoute, forecastHour, showHeatmap, selectRoute, focus, hover } = useTripStore()
+  const labels = useRef<Marker[]>([])
+  const focusPopup = useRef<Popup | null>(null)
 
   const heat = useMemo(() => (trip ? heatmapData(trip) : EMPTY), [trip])
   const routes = useMemo(() => (trip ? routesData(trip) : EMPTY), [trip])
@@ -170,23 +221,20 @@ export function TripMap() {
       loaded.current = true
       pending.current.splice(0).forEach((fn) => fn(map))
     })
-    const popup = new Popup({ closeButton: false, offset: 10 })
+    const popup = new Popup({ closeButton: false, offset: 12 })
     map.on('mouseenter', 'checkpoints', (e: MapLayerMouseEvent) => {
       map.getCanvas().style.cursor = 'pointer'
       const f = e.features?.[0]
-      if (!f) return
-      const p = f.properties as Record<string, string | number | null>
-      const wx = p.wind == null
-        ? '<em>Beyond forecast window</em>'
-        : `Wind ${p.wind} mph · Rain ${p.rain} in/h · Snow ${p.snow} in/h`
-      popup
-        .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
-        .setHTML(
-          `<strong>Mile ${Number(p.mile).toFixed(0)}</strong> · <span style="color:${riskColor(Number(p.level) >= 0 ? Number(p.level) : null)}">${p.risk}</span><br/>` +
-            `ETA ${dateTime(String(p.eta))}<br/>${wx}` +
-            (p.drivers ? `<br/>Driven by ${p.drivers}` : ''),
-        )
-        .addTo(map)
+      const t = useTripStore.getState().trip
+      if (!f || !t) return
+      const { route, cp } = f.properties as { route: number; cp: number }
+      const c = t.plan.routes.find((r) => r.index === route)?.checkpoints[cp]
+      if (!c) return
+      popup.setLngLat([c.lon, c.lat]).setHTML(checkpointHtml(route, c)).addTo(map)
+    })
+    map.on('click', 'checkpoints', (e: MapLayerMouseEvent) => {
+      const p = e.features?.[0]?.properties as { route: number; cp: number } | undefined
+      if (p) useTripStore.getState().setFocus({ route: Number(p.route), index: Number(p.cp), from: 'map' })
     })
     map.on('mouseleave', 'checkpoints', () => {
       map.getCanvas().style.cursor = ''
@@ -254,6 +302,59 @@ export function TripMap() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forecastHour, showHeatmap, selectedRoute, trip])
+
+  // Route labels: one marker per route, rebuilt per trip; the selected one is emphasised.
+  useEffect(() => {
+    whenReady((map) => {
+      labels.current.forEach((m) => m.remove())
+      labels.current = trip
+        ? trip.plan.routes.map((r) =>
+            routeLabel(r, r.index === trip.plan.recommended_index, () => selectRoute(r.index)).addTo(map),
+          )
+        : []
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip])
+  useEffect(() => {
+    labels.current.forEach((m) => {
+      const el = m.getElement()
+      el.classList.toggle('is-selected', Number(el.dataset.route) === selectedRoute)
+    })
+  }, [selectedRoute, trip])
+
+  // Rings: the focused checkpoint (amber) and the one pointed at in the sidebar (dark).
+  useEffect(() => {
+    whenReady((map) => {
+      const find = (ref: CheckpointRef | null) =>
+        ref ? trip?.plan.routes.find((r) => r.index === ref.route)?.checkpoints[ref.index] : undefined
+      const feats: GeoJSON.Feature[] = []
+      const f = find(focus)
+      const h = find(hover)
+      if (h && h !== f) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [h.lon, h.lat] }, properties: { focus: false } })
+      if (f) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lon, f.lat] }, properties: { focus: true } })
+      ;(map.getSource('rings') as GeoJSONSource).setData({ type: 'FeatureCollection', features: feats })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, hover, trip])
+
+  // Focus: pinned popup; when the sidebar asked, fly there.
+  useEffect(() => {
+    whenReady((map) => {
+      focusPopup.current?.remove()
+      if (!focus || !trip) return
+      const c = trip.plan.routes.find((r) => r.index === focus.route)?.checkpoints[focus.index]
+      if (!c) return
+      focusPopup.current = new Popup({ offset: 14, closeOnClick: false })
+        .setLngLat([c.lon, c.lat])
+        .setHTML(checkpointHtml(focus.route, c))
+        .addTo(map)
+      focusPopup.current.on('close', () => {
+        if (useTripStore.getState().focus === focus) useTripStore.getState().setFocus(null)
+      })
+      if (focus.from === 'list') map.easeTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 6.5), duration: 700 })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, trip])
 
   return <div ref={container} className="h-full w-full" aria-label="Trip map" />
 }

@@ -1,16 +1,16 @@
-import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { api } from '../api/client'
-import type { Place, TripInput } from '../api/types'
+import type { Place } from '../api/types'
+import { usePlanTrip } from '../api/usePlanTrip'
 import { localInputValue } from '../lib/format'
 import { useTripStore } from '../state/tripStore'
 import { PlaceInput } from './PlaceInput'
+import { PlanningProgress } from './PlanningProgress'
 
 const INTERVALS = [10, 25, 50] as const
 type Interval = (typeof INTERVALS)[number]
 
 export function TripForm() {
-  const { trip, setTrip } = useTripStore()
+  const trip = useTripStore((s) => s.trip)
   const [origin, setOrigin] = useState<Place | null>(null)
   const [destination, setDestination] = useState<Place | null>(null)
   const [departure, setDeparture] = useState(() => localInputValue(new Date(Date.now() + 30 * 60_000)))
@@ -29,13 +29,7 @@ export function TripForm() {
     if (dep.getTime() > Date.now()) setDeparture(localInputValue(dep))
   }, [trip])
 
-  const plan = useMutation({
-    mutationFn: (input: TripInput) => api.planTrip(input),
-    onSuccess: (t) => {
-      setTrip(t)
-      window.history.replaceState(null, '', `?trip=${t.id}`)
-    },
-  })
+  const plan = usePlanTrip()
 
   const ready = origin && destination && departure && load !== ''
   const now = new Date()
@@ -57,7 +51,15 @@ export function TripForm() {
       }}
     >
       <PlaceInput label="Origin" value={origin} onChange={setOrigin} />
-      <PlaceInput label="Destination" value={destination} onChange={setDestination} />
+      <div className="relative">
+        <button type="button" title="Swap origin and destination" aria-label="Swap origin and destination"
+          disabled={!origin || !destination}
+          onClick={() => { setOrigin(destination); setDestination(origin) }}
+          className="btn absolute -top-2 right-0 z-10 px-2 py-0.5 text-[13px] leading-none">
+          ⇅ Swap
+        </button>
+        <PlaceInput label="Destination" value={destination} onChange={setDestination} />
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="departure" className="label">Departure</label>
@@ -85,6 +87,7 @@ export function TripForm() {
       <button type="submit" disabled={!ready || plan.isPending} className="btn-primary">
         {plan.isPending ? <>Checking routes and forecasts <span className="dots-busy" /></> : 'Find the safest route'}
       </button>
+      {plan.isPending && <PlanningProgress />}
       {plan.error && <p role="alert" className="text-sm text-bad">{(plan.error as Error).message}</p>}
     </form>
   )

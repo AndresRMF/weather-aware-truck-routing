@@ -7,6 +7,7 @@ Rain = `rain` + `showers` (Open-Meteo splits large-scale rain from convective sh
 
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -17,6 +18,7 @@ from django.core.cache import cache
 from apps.trips.services.risk import Weather
 
 BATCH = 50
+PARALLEL_REQUESTS = 4
 FORECAST_DAYS = 4  # 48 h slider + trips that run past it
 HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall"
 
@@ -66,37 +68,49 @@ def _parse(item) -> HourlySeries:
     )
 
 
+def _fetch_chunk(chunk: list[tuple[float, float]]) -> list:
+    key = "wx:" + hashlib.sha1(json.dumps(chunk).encode()).hexdigest()
+    data = cache.get(key)
+    if data is not None:
+        return data
+    params = {
+        "latitude": ",".join(str(p[0]) for p in chunk),
+        "longitude": ",".join(str(p[1]) for p in chunk),
+        "hourly": HOURLY,
+        "wind_speed_unit": "mph",
+        "precipitation_unit": "inch",
+        "timezone": "UTC",
+        "timeformat": "unixtime",
+        "forecast_days": FORECAST_DAYS,
+    }
+    try:
+        resp = httpx.get(settings.OPEN_METEO_URL, params=params, timeout=settings.PROVIDER_TIMEOUT_S)
+    except httpx.HTTPError as exc:
+        raise WeatherError(f"weather provider unreachable: {exc}") from exc
+    if resp.status_code != 200:
+        raise WeatherError(f"weather provider returned {resp.status_code}")
+    data = resp.json()
+    if isinstance(data, dict):  # a single location comes back as an object
+        data = [data]
+    cache.set(key, data, timeout=30 * 60)
+    return data
+
+
 def fetch_hourly(points: list[tuple[float, float]]) -> list[HourlySeries]:
-    """points are (lat, lon). Returns one series per point, same order."""
-    out: list[HourlySeries] = []
-    for start in range(0, len(points), BATCH):
-        chunk = [(round(lat, 3), round(lon, 3)) for lat, lon in points[start : start + BATCH]]
-        key = "wx:" + hashlib.sha1(json.dumps(chunk).encode()).hexdigest()
-        data = cache.get(key)
-        if data is None:
-            params = {
-                "latitude": ",".join(str(p[0]) for p in chunk),
-                "longitude": ",".join(str(p[1]) for p in chunk),
-                "hourly": HOURLY,
-                "wind_speed_unit": "mph",
-                "precipitation_unit": "inch",
-                "timezone": "UTC",
-                "timeformat": "unixtime",
-                "forecast_days": FORECAST_DAYS,
-            }
-            try:
-                resp = httpx.get(settings.OPEN_METEO_URL, params=params,
-                                 timeout=settings.PROVIDER_TIMEOUT_S)
-            except httpx.HTTPError as exc:
-                raise WeatherError(f"weather provider unreachable: {exc}") from exc
-            if resp.status_code != 200:
-                raise WeatherError(f"weather provider returned {resp.status_code}")
-            data = resp.json()
-            if isinstance(data, dict):  # a single location comes back as an object
-                data = [data]
-            cache.set(key, data, timeout=30 * 60)
-        out.extend(_parse(item) for item in data)
-    return out
+    """points are (lat, lon). Returns one series per point, same order.
+
+    Batches of BATCH locations are fetched concurrently (a few at a time, to stay polite to the
+    free API); results keep the input order.
+    """
+    chunks = [
+        [(round(lat, 3), round(lon, 3)) for lat, lon in points[start : start + BATCH]]
+        for start in range(0, len(points), BATCH)
+    ]
+    if not chunks:
+        return []
+    with ThreadPoolExecutor(max_workers=min(PARALLEL_REQUESTS, len(chunks))) as pool:
+        results = list(pool.map(_fetch_chunk, chunks))
+    return [_parse(item) for data in results for item in data]
 
 
 def utc_hour(dt: datetime) -> datetime:

@@ -154,3 +154,41 @@ def test_provider_failure_is_a_502_not_a_crash(client):
             return_value=httpx.Response(500, text="boom"))
         resp = client.post("/api/trips/", payload(), content_type="application/json")
     assert resp.status_code == 502
+
+
+def passing_storm_handler(request):
+    """A windstorm over the whole corridor that blows out 12 hours from now."""
+    lats = [float(x) for x in request.url.params["latitude"].split(",")]
+    now_h = int(datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0).timestamp())
+    times = [now_h - 3600 + 3600 * h for h in range(96)]
+    wind = [48.0 if t < now_h + 12 * 3600 else 8.0 for t in times]
+    out = [{"hourly": {"time": times, "wind_speed_10m": wind, "wind_gusts_10m": wind,
+                       "rain": [0.0] * 96, "showers": [0.0] * 96, "snowfall": [0.0] * 96}}
+           for _ in lats]
+    return httpx.Response(200, json=out if len(out) > 1 else out[0])
+
+
+@pytest.mark.django_db
+def test_departure_scan_suggests_leaving_after_the_storm(client):
+    cache.clear()
+    with override_settings(ORS_API_KEY="test", ORS_BASE_URL=ORS, OPEN_METEO_URL=METEO), \
+            respx.mock(assert_all_called=False) as mock:
+        mock.post(f"{ORS}/v2/directions/driving-hgv/geojson").mock(side_effect=ors_handler)
+        mock.get(METEO).mock(side_effect=passing_storm_handler)
+        plan = client.post("/api/trips/", payload(), content_type="application/json").json()["plan"]
+    scan = plan["departure_scan"]
+    assert plan["no_travel_warning"] is True
+    assert scan["options"][0]["offset_hours"] == 0
+    assert scan["options"][0]["no_travel_miles"] > 0
+    sug = scan["suggestion"]
+    # Leaving 2 h from now, the storm (until +12 h) clears for the whole trip at +10 h.
+    assert sug is not None and sug["offset_hours"] == 10
+    assert sug["max_risk"] == "Low" and sug["no_travel_miles"] == 0
+
+
+@pytest.mark.django_db
+def test_no_suggestion_when_already_calm(client, providers):
+    plan = client.post("/api/trips/", payload(), content_type="application/json").json()["plan"]
+    # The recommended route already avoids the stationary storm; waiting can't improve it.
+    assert plan["departure_scan"]["suggestion"] is None
+    assert len(plan["departure_scan"]["options"]) >= 46

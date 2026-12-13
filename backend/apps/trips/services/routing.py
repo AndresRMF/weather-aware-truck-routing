@@ -10,6 +10,8 @@ import logging
 import math
 from dataclasses import dataclass
 
+from concurrent.futures import ThreadPoolExecutor
+
 import httpx
 from django.conf import settings
 
@@ -162,28 +164,37 @@ class OrsClient:
         return [_parse(f) for f in resp.json().get("features", [])]
 
     def routes(self, origin, destination, load_lbs: float) -> list[Route]:
-        """Up to ROUTE_OPTIONS distinct truck routes, fastest first."""
-        straight_m = math.dist(origin, destination) * 111_000
-        found: list[Route] = []
-        if straight_m < NATIVE_ALTERNATIVES_MAX_M:
-            found = self._post([origin, destination], load_lbs, alternatives=True)
-        if not found:
-            found = self._post([origin, destination], load_lbs, alternatives=False)
-        if not found:
-            raise RoutingError("no route found between these points")
+        """Up to ROUTE_OPTIONS distinct truck routes, fastest first.
 
-        for frac in VIA_OFFSETS:
-            if len(found) >= ROUTE_OPTIONS:
-                break
-            via = _via_point(origin, destination, frac)
+        The direct request and every via-point request go out at the same time (they don't
+        depend on each other), so the wait is one round trip instead of four.
+        """
+        straight_m = math.dist(origin, destination) * 111_000
+        native = straight_m < NATIVE_ALTERNATIVES_MAX_M
+        vias = [_via_point(origin, destination, frac) for frac in VIA_OFFSETS]
+
+        def via_routes(via):
             try:
-                candidates = self._post([origin, via, destination], load_lbs, alternatives=False)
+                return self._post([origin, via, destination], load_lbs, alternatives=False)
             except RoutingError as exc:  # via point off-road, in the sea, etc.
                 log.info("via %s rejected: %s", via, exc)
-                continue
-            for cand in map(remove_backtracks, candidates):
-                if all(_overlap(cand, r) < MAX_OVERLAP for r in found):
-                    found.append(cand)
+                return []
+
+        with ThreadPoolExecutor(max_workers=1 + len(vias)) as pool:
+            direct = pool.submit(self._post, [origin, destination], load_lbs, native)
+            via_futures = [pool.submit(via_routes, v) for v in vias]
+            found = direct.result()  # a failure here is a real error: let it raise
+            if not found and native:
+                found = self._post([origin, destination], load_lbs, alternatives=False)
+            if not found:
+                raise RoutingError("no route found between these points")
+            # Via results are taken in offset order, closest first, so the choice is deterministic.
+            for fut in via_futures:
+                if len(found) >= ROUTE_OPTIONS:
+                    break
+                for cand in map(remove_backtracks, fut.result()):
+                    if all(_overlap(cand, r) < MAX_OVERLAP for r in found):
+                        found.append(cand)
         return sorted(found, key=lambda r: r.duration_s)[:ROUTE_OPTIONS]
 
 
