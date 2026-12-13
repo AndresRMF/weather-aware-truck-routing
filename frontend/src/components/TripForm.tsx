@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Place } from '../api/types'
 import { usePlanTrip } from '../api/usePlanTrip'
 import { localInputValue } from '../lib/format'
@@ -9,30 +9,30 @@ import { PlanningProgress } from './PlanningProgress'
 const INTERVALS = [10, 25, 50] as const
 type Interval = (typeof INTERVALS)[number]
 
+/**
+ * The form starts from the current trip (a shared link fills it, so "plan again" is one click).
+ * App remounts it with `key={trip.id}` whenever the trip changes, so no syncing effect is needed.
+ */
 export function TripForm() {
   const trip = useTripStore((s) => s.trip)
-  const [origin, setOrigin] = useState<Place | null>(null)
-  const [destination, setDestination] = useState<Place | null>(null)
-  const [departure, setDeparture] = useState(() => localInputValue(new Date(Date.now() + 30 * 60_000)))
-  const [load, setLoad] = useState('35000')
-  const [interval, setInterval] = useState<Interval>(25)
-
-  // A trip opened from a shared link fills the form, so "plan again" is one click.
-  useEffect(() => {
-    if (!trip) return
-    const o = trip.plan.request
-    setOrigin({ label: trip.origin_label, lon: o.origin[0], lat: o.origin[1] })
-    setDestination({ label: trip.destination_label, lon: o.destination[0], lat: o.destination[1] })
-    setLoad(String(trip.load_lbs))
-    setInterval(trip.interval_miles as Interval)
-    const dep = new Date(trip.departure)
-    if (dep.getTime() > Date.now()) setDeparture(localInputValue(dep))
-  }, [trip])
+  const r = trip?.plan.request
+  const [now] = useState(() => new Date())
+  const [origin, setOrigin] = useState<Place | null>(() =>
+    trip && r ? { label: trip.origin_label, lon: r.origin[0], lat: r.origin[1] } : null,
+  )
+  const [destination, setDestination] = useState<Place | null>(() =>
+    trip && r ? { label: trip.destination_label, lon: r.destination[0], lat: r.destination[1] } : null,
+  )
+  const [departure, setDeparture] = useState(() => {
+    const dep = trip ? new Date(trip.departure) : null
+    return localInputValue(dep && dep > now ? dep : new Date(now.getTime() + 30 * 60_000))
+  })
+  const [load, setLoad] = useState(() => String(trip?.load_lbs ?? 35000))
+  const [interval, setInterval] = useState<Interval>(() => (trip?.interval_miles as Interval) ?? 25)
 
   const plan = usePlanTrip()
 
   const ready = origin && destination && departure && load !== ''
-  const now = new Date()
   const max = new Date(now.getTime() + 48 * 3_600_000)
 
   return (

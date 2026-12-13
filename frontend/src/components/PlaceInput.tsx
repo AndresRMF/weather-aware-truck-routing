@@ -18,7 +18,12 @@ export function PlaceInput({
   const id = useId()
   const [text, setText] = useState(value?.label ?? '')
   const [open, setOpen] = useState(false)
-  useEffect(() => { if (value) setText(value.label) }, [value])
+  // When the value changes from outside (a loaded trip, the swap button), show its label.
+  const [shown, setShown] = useState(value)
+  if (value !== shown) {
+    setShown(value)
+    if (value) setText(value.label)
+  }
   const q = useDebounced(text.trim())
   const { data = [], isFetching, error } = useQuery({
     queryKey: ['geocode', q],

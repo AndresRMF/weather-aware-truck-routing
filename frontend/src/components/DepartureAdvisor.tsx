@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { usePlanTrip, useIsPlanning } from '../api/usePlanTrip'
 import type { DepartureOption } from '../api/types'
 import { dateTime } from '../lib/format'
@@ -21,11 +22,11 @@ export function DepartureAdvisor() {
   const trip = useTripStore((s) => s.trip)
   const plan = usePlanTrip()
   const planning = useIsPlanning()
+  const [now] = useState(() => Date.now()) // App remounts this per trip
   if (!trip?.plan.departure_scan) return null
   const { options, suggestion } = trip.plan.departure_scan
   if (options.length < 2) return null
 
-  const now = Date.now()
   const inWindow = (o: DepartureOption) => {
     const t = new Date(o.departure).getTime()
     return t > now && t < now + 48 * 3_600_000

@@ -35,7 +35,7 @@ export default function App() {
             <ForecastSlider />
           </div>
         )}
-        <TripForm />
+        <TripForm key={trip?.id ?? 'new'} />
         {trip && (
           <>
             <div className="dot-rule" />
@@ -45,7 +45,7 @@ export default function App() {
           </>
         )}
         <RouteList />
-        <DepartureAdvisor />
+        <DepartureAdvisor key={trip?.id} />
         <CheckpointTable />
         {!trip && (
           <p className="border border-dashed border-rule px-4 py-8 text-center text-[13px] text-muted">
