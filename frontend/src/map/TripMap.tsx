@@ -8,13 +8,19 @@ import {
   Marker,
   NavigationControl,
   Popup,
+  setWorkerUrl,
 } from 'maplibre-gl'
+// MapLibre 6 looks for its worker next to its own module, which a bundle doesn't have: ship the
+// worker as a static asset and point MapLibre at it.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Checkpoint, Heatmap, RoutePlan, Trip } from '../api/types'
 import { dateTime, duration } from '../lib/format'
 import { truckPositionAt } from '../lib/position'
 import { RISK_COLORS, ROUTE_COLORS, UNKNOWN_COLOR, riskColor, routeLetter } from '../lib/risk'
 import { type CheckpointRef, forecastWindow, useTripStore } from '../state/tripStore'
+
+setWorkerUrl(workerUrl)
 
 // Free vector tiles, no API key (OpenFreeMap).
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
