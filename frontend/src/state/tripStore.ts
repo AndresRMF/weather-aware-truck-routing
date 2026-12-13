@@ -48,7 +48,7 @@ export const useTripStore = create<TripState>((set) => ({
   setTrip: (trip) =>
     set({
       trip,
-      heatmap: trip?.plan.heatmap ?? null,
+      heatmap: trip?.plan?.heatmap ?? null,
       selectedRoute: trip ? trip.plan.recommended_index : null,
       forecastHour: trip ? departureHour(trip) : 0,
       focus: null,

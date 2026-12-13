@@ -7,9 +7,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   })
-  const body = await resp.json().catch(() => ({}))
+  const isJson = (resp.headers.get('content-type') ?? '').includes('application/json')
+  const body = isJson ? await resp.json().catch(() => null) : null
+  // Anything that isn't our JSON (a host's "waking up" page, a proxy error) is not a result.
+  if (body === null) throw new ApiError(resp.status, { detail: WAKING })
   if (!resp.ok) throw new ApiError(resp.status, body)
   return body as T
+}
+
+const WAKING =
+  'The server is waking up (free hosting sleeps when idle). Please try again in a minute.'
+
+/** A trip must come back with its plan; refuse anything else instead of rendering half a trip. */
+function checkTrip(t: Trip): Trip {
+  if (!t || typeof t !== 'object' || !t.plan || !Array.isArray(t.plan.routes)) {
+    throw new ApiError(502, { detail: WAKING })
+  }
+  return t
 }
 
 export class ApiError extends Error {
@@ -34,7 +48,9 @@ export class ApiError extends Error {
 export const api = {
   geocode: (q: string) => request<Place[]>(`/api/geocode/?q=${encodeURIComponent(q)}`),
   planTrip: (input: TripInput) =>
-    request<Trip>('/api/trips/', { method: 'POST', body: JSON.stringify(input) }),
-  getTrip: (id: string) => request<Trip>(`/api/trips/${id}/`),
+    request<Trip>('/api/trips/', { method: 'POST', body: JSON.stringify(input) }).then(checkTrip),
+  getTrip: (id: string) => request<Trip>(`/api/trips/${id}/`).then(checkTrip),
+  /** Wake the free backend as soon as the page opens, so the first plan doesn't pay for it. */
+  wake: () => fetch(`${BASE}/healthz/`).catch(() => undefined),
   getHeatmap: (id: string) => request<Heatmap>(`/api/trips/${id}/heatmap/`),
 }

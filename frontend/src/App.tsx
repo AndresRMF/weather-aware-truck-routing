@@ -14,6 +14,7 @@ export default function App() {
 
   // Shareable links: ?trip=<uuid> reopens a saved plan.
   useEffect(() => {
+    api.wake()
     const id = new URLSearchParams(window.location.search).get('trip')
     if (id) api.getTrip(id).then(setTrip).catch(() => window.history.replaceState(null, '', '/'))
   }, [setTrip])

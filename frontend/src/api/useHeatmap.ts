@@ -10,7 +10,7 @@ import { api } from './client'
 export function useHeatmap() {
   const trip = useTripStore((s) => s.trip)
   const setHeatmap = useTripStore((s) => s.setHeatmap)
-  const needed = !!trip && !trip.plan.heatmap
+  const needed = !!trip && !trip.plan?.heatmap
   const q = useQuery({
     queryKey: ['heatmap', trip?.id],
     queryFn: () => api.getHeatmap(trip!.id),
