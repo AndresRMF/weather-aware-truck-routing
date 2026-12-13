@@ -1,0 +1,156 @@
+"""End-to-end: POST /api/trips/ with both providers mocked at the HTTP layer."""
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+import respx
+from django.core.cache import cache
+from django.test import override_settings
+
+from apps.trips.models import Trip
+
+ORS = "https://ors.test"
+METEO = "https://meteo.test/v1/forecast"
+
+# Chicago → St. Louis-ish, ~260 mi: long enough that ORS native alternatives are skipped.
+ORIGIN = {"label": "Chicago, IL", "lon": -87.63, "lat": 41.88}
+DEST = {"label": "St. Louis, MO", "lon": -90.20, "lat": 38.63}
+
+
+def feature(coords, duration_s, distance_m):
+    n = len(coords)
+    return {
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": coords},
+        "properties": {
+            "summary": {"distance": distance_m, "duration": duration_s},
+            "segments": [{"steps": [{"way_points": [0, n - 1], "duration": duration_s}]}],
+        },
+    }
+
+
+def line(a, b, bend=0.0, n=60):
+    """A gently bent polyline from a to b; `bend` pushes the middle sideways (degrees)."""
+    pts = []
+    for i in range(n):
+        t = i / (n - 1)
+        lon = a[0] + (b[0] - a[0]) * t + bend * 4 * t * (1 - t)
+        lat = a[1] + (b[1] - a[1]) * t
+        pts.append([lon, lat])
+    return pts
+
+
+def ors_handler(request):
+    body = json.loads(request.content)
+    coords = body["coordinates"]
+    a, b = coords[0], coords[-1]
+    if len(coords) == 2:  # main route: fast, straight
+        geo = line(a, b)
+        return httpx.Response(200, json={"features": [feature(geo, 4 * 3600, 420_000)]})
+    via = coords[1]
+    bend = via[0] - (a[0] + b[0]) / 2
+    geo = line(a, b, bend=bend * 1.6)
+    slower = 4 * 3600 + abs(bend) * 3600
+    return httpx.Response(200, json={"features": [feature(geo, slower, 450_000)]})
+
+
+def meteo_handler(request):
+    """Calm everywhere except a windstorm east of lon -89.0 (where the straight route runs)."""
+    lats = [float(x) for x in request.url.params["latitude"].split(",")]
+    lons = [float(x) for x in request.url.params["longitude"].split(",")]
+    start = int(datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+                .timestamp()) - 3600
+    times = [start + 3600 * h for h in range(96)]
+    out = []
+    for lat, lon in zip(lats, lons):
+        stormy = -89.2 < lon < -88.4 and 39.5 < lat < 41.0
+        wind = 48.0 if stormy else 8.0
+        out.append({"hourly": {
+            "time": times,
+            "wind_speed_10m": [wind] * 96,
+            "wind_gusts_10m": [wind + 10] * 96,
+            "rain": [0.0] * 96,
+            "showers": [0.0] * 96,
+            "snowfall": [0.0] * 96,
+        }})
+    return httpx.Response(200, json=out if len(out) > 1 else out[0])
+
+
+@pytest.fixture
+def providers():
+    cache.clear()
+    with override_settings(ORS_API_KEY="test", ORS_BASE_URL=ORS, OPEN_METEO_URL=METEO), \
+            respx.mock(assert_all_called=False) as mock:
+        mock.post(f"{ORS}/v2/directions/driving-hgv/geojson").mock(side_effect=ors_handler)
+        mock.get(METEO).mock(side_effect=meteo_handler)
+        yield mock
+
+
+def payload(**kw):
+    dep = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    return {"origin": ORIGIN, "destination": DEST, "departure": dep, "load_lbs": 35_000,
+            "interval_miles": 25, **kw}
+
+
+@pytest.mark.django_db
+def test_plan_returns_three_routes_and_avoids_the_storm(client, providers):
+    resp = client.post("/api/trips/", payload(), content_type="application/json")
+    assert resp.status_code == 201, resp.content
+    plan = resp.json()["plan"]
+    routes = plan["routes"]
+    assert len(routes) == 3
+    fastest = min(routes, key=lambda r: r["duration_s"])
+    # 48 mph + 35,000 lb → No Travel on the fast straight route, so it must not be recommended.
+    assert fastest["summary"]["miles_by_level"]["No Travel"] > 0
+    assert plan["recommended_index"] != fastest["index"]
+    rec = routes[plan["recommended_index"]]
+    assert rec["rank"] == 1
+    assert "No Travel" in plan["recommendation_reason"]
+    cp = rec["checkpoints"]
+    assert cp[0]["mile"] == 0 and cp[1]["mile"] == pytest.approx(25, abs=0.1)
+    assert plan["heatmap"]["hours"] == 48
+    assert all(len(c["risk"]) == 49 for c in plan["heatmap"]["cells"])
+    assert Trip.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_light_load_turns_the_same_storm_into_severe(client, providers):
+    resp = client.post("/api/trips/", payload(load_lbs=20_000), content_type="application/json")
+    fastest = min(resp.json()["plan"]["routes"], key=lambda r: r["duration_s"])
+    levels = fastest["summary"]["miles_by_level"]
+    assert levels["No Travel"] == 0 and levels["Severe"] > 0
+
+
+@pytest.mark.django_db
+def test_saved_trip_can_be_fetched(client, providers):
+    trip_id = client.post("/api/trips/", payload(), content_type="application/json").json()["id"]
+    resp = client.get(f"/api/trips/{trip_id}/")
+    assert resp.status_code == 200
+    assert resp.json()["origin_label"] == "Chicago, IL"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "override,field",
+    [
+        ({"interval_miles": 30}, "interval_miles"),
+        ({"load_lbs": -1}, "load_lbs"),
+        ({"departure": "2020-01-01T00:00:00Z"}, "departure"),
+    ],
+)
+def test_invalid_requests_are_rejected(client, override, field):
+    resp = client.post("/api/trips/", payload(**override), content_type="application/json")
+    assert resp.status_code == 400
+    assert field in resp.json()
+
+
+@pytest.mark.django_db
+def test_provider_failure_is_a_502_not_a_crash(client):
+    cache.clear()
+    with override_settings(ORS_API_KEY="test", ORS_BASE_URL=ORS), respx.mock as mock:
+        mock.post(f"{ORS}/v2/directions/driving-hgv/geojson").mock(
+            return_value=httpx.Response(500, text="boom"))
+        resp = client.post("/api/trips/", payload(), content_type="application/json")
+    assert resp.status_code == 502
